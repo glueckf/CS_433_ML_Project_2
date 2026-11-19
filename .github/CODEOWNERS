@@ -1,0 +1,15 @@
+# Owners listed here are automatically asked to review any pull request that
+# touches the paths they own. Together with the branch protection rules, this
+# makes sure every change gets a second pair of eyes before it lands on main.
+
+*                        @glueckf @MatthieuWillySch @ruimin890
+
+# Shared configuration and data. A change to a dependency pin, to CI, or to the
+# dataset affects everyone at once, so these are reviewed centrally rather than
+# changed in passing.
+/requirements.txt        @glueckf
+/requirements-dev.txt    @glueckf
+/pyproject.toml          @glueckf
+/.pre-commit-config.yaml @glueckf
+/.github/                @glueckf
+/data/                   @glueckf
