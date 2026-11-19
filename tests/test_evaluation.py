@@ -1,0 +1,89 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from mlproject.baselines import fixed_policy, oracle_policy
+from mlproject.data import ACTIONS, DIRECT_ACTION
+from mlproject.evaluation import (
+    bootstrap_draws,
+    evaluate_policy,
+    frontier,
+    select_actions,
+    summarize_bootstrap,
+)
+
+
+def test_fixed_direct_policy_on_train(toy_train: pd.DataFrame) -> None:
+    metrics = evaluate_policy(toy_train, fixed_policy(toy_train, DIRECT_ACTION))
+    assert metrics["brier"] == pytest.approx((0.16 + 0.16 + 0.25 + 0.04) / 4)
+    assert metrics["cost"] == pytest.approx(0.01)
+    assert metrics["n_contexts"] == 4
+    assert metrics[f"share_{DIRECT_ACTION}"] == 1.0
+
+
+def test_evaluation_refuses_test_split(toy_core: pd.DataFrame) -> None:
+    test = toy_core[toy_core["split"] == "test"]
+    with pytest.raises(ValueError, match="test split"):
+        evaluate_policy(test, fixed_policy(test, DIRECT_ACTION))
+
+
+def test_policy_with_unknown_context_is_rejected(toy_train: pd.DataFrame) -> None:
+    policy = fixed_policy(toy_train, DIRECT_ACTION)
+    policy.index = policy.index.set_levels(["x", "y"], level="model")
+    with pytest.raises(ValueError, match="not in the data"):
+        evaluate_policy(toy_train, policy)
+
+
+def test_select_actions_breaks_ties_towards_cheaper_action() -> None:
+    scores = pd.DataFrame(
+        {
+            "model": "a",
+            "question_id": "q1",
+            "action": list(reversed(ACTIONS)),
+            "predicted_brier": 0.2,
+            "predicted_agent_cost": 0.0,
+        }
+    )
+    assert select_actions(scores, lam=0.0).item() == DIRECT_ACTION
+
+
+def test_large_penalty_always_chooses_cheapest(toy_train: pd.DataFrame) -> None:
+    policy = oracle_policy(toy_train, lam=1e6)
+    assert (policy == DIRECT_ACTION).all()
+
+
+def test_cost_never_increases_with_penalty(toy_core: pd.DataFrame) -> None:
+    dev = toy_core[toy_core["split"] != "test"]
+    lambdas = np.logspace(-2, 3, 20)
+    curve = frontier(dev, dev, lambdas, brier_col="brier", cost_col="agent_cost")
+    assert curve["cost"].is_monotonic_decreasing
+
+
+def test_bootstrap_estimates_match_evaluation(toy_train: pd.DataFrame) -> None:
+    policies = {
+        "direct": fixed_policy(toy_train, DIRECT_ACTION),
+        "oracle": oracle_policy(toy_train),
+    }
+    estimates, draws = bootstrap_draws(toy_train, policies, n_boot=200)
+    for name, policy in policies.items():
+        expected = evaluate_policy(toy_train, policy)
+        assert estimates.loc[name, "brier"] == pytest.approx(expected["brier"])
+        assert estimates.loc[name, "cost"] == pytest.approx(expected["cost"])
+    assert draws.shape == (200, 4)
+
+
+def test_bootstrap_is_reproducible_and_paired(toy_train: pd.DataFrame) -> None:
+    policies = {
+        "direct": fixed_policy(toy_train, DIRECT_ACTION),
+        "same": fixed_policy(toy_train, DIRECT_ACTION),
+    }
+    first = summarize_bootstrap(
+        *bootstrap_draws(toy_train, policies, n_boot=100), reference="direct"
+    )
+    second = summarize_bootstrap(
+        *bootstrap_draws(toy_train, policies, n_boot=100), reference="direct"
+    )
+    pd.testing.assert_frame_equal(first, second)
+    same = first.loc["same", "brier"]
+    assert same["diff_low"] == same["diff_high"] == pytest.approx(0.0)
+    assert same["ci_low"] <= same["estimate"] <= same["ci_high"]
