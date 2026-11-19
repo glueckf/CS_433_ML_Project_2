@@ -1,0 +1,54 @@
+# Packaging and tooling configuration.
+#
+# `make setup` installs this repo in editable mode, so `import mlproject` works
+# from anywhere: notebooks in exploratory/, scripts at the root, and tests.
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mlproject"
+version = "0.1.0"
+description = "CS-433 Project 2: learning to allocate among multiple agentic compute budgets"
+requires-python = ">=3.13"
+
+[tool.setuptools]
+packages = ["mlproject"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # import sorting
+    "UP",  # pyupgrade
+    "B",   # bugbear
+    "SIM", # simplify
+    "N",   # pep8-naming
+    "D",   # pydocstyle
+]
+ignore = [
+    "D203", # incompatible with D211
+    "D213", # incompatible with D212
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D100", "D103"]
+# Notebooks are for exploration: imports may sit next to the cell that needs
+# them, and throwaway helpers do not need docstrings. Logic worth keeping moves
+# into mlproject/, where the full rules apply.
+"*.ipynb" = ["D", "E402", "E501"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
