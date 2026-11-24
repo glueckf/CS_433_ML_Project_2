@@ -1,0 +1,246 @@
+"""Evaluate routing policies on the logged outcomes.
+
+A *policy* assigns one action to every context: a ``pd.Series`` indexed by
+``(model, question_id)`` whose values are action labels. Because all three
+actions were actually run for every context, evaluating a policy needs no
+simulation: we look up what happened under the action it chose.
+
+Policies are compared on two axes, quality (mean Brier score, lower is better)
+and cost (mean agent-side USD). A cost penalty ``lam`` turns the two into one
+loss, ``brier + lam * cost``; sweeping ``lam`` traces a cost-quality frontier.
+
+Uncertainty is resampled by question, not by row. The up to five models that
+answer one question share its difficulty and its outcome, so their rows are not
+independent, and treating them as independent would make intervals too narrow.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import numpy as np
+import pandas as pd
+
+from mlproject.config import RANDOM_SEED
+from mlproject.data import ACTIONS, CONTEXT_KEYS
+
+# Probabilities are clipped this far from 0 and 1 before taking logs.
+LOG_LOSS_EPS = 1e-6
+
+
+def chosen_rows(df: pd.DataFrame, policy: pd.Series) -> pd.DataFrame:
+    """Return, for every context in ``policy``, the row of the action it chose.
+
+    Args:
+        df: The core table, containing every context of the policy.
+        policy: Chosen action per context, indexed by ``(model, question_id)``.
+
+    Returns:
+        One row per context, in the order of ``policy``.
+
+    Raises:
+        ValueError: If the policy chooses an unknown action or covers a
+            context that is not in ``df``.
+    """
+    unknown = set(policy.unique()) - set(ACTIONS)
+    if unknown:
+        raise ValueError(f"Policy chooses unknown actions {sorted(unknown)}.")
+
+    choice = pd.DataFrame(
+        {"action": policy.to_numpy()},
+        index=pd.MultiIndex.from_tuples(policy.index, names=CONTEXT_KEYS),
+    ).reset_index()
+    rows = choice.merge(df, on=[*CONTEXT_KEYS, "action"], how="left", indicator=True)
+    if (rows["_merge"] != "both").any():
+        missing = int((rows["_merge"] != "both").sum())
+        raise ValueError(f"{missing} contexts of the policy are not in the data.")
+    return rows.drop(columns="_merge")
+
+
+def evaluate_policy(
+    df: pd.DataFrame, policy: pd.Series, cost: str = "agent_cost"
+) -> pd.Series:
+    """Compute the quality, cost and action mix of a policy.
+
+    Args:
+        df: The core table (train or validation rows; test outcomes are blank).
+        policy: Chosen action per context.
+        cost: Which realized cost column to average. ``agent_cost`` is the
+            primary measure, ``total_cost`` a sensitivity check.
+
+    Returns:
+        ``brier``, ``cost``, ``accuracy``, ``log_loss``, ``n_contexts`` and one
+        ``share_<action>`` per action.
+    """
+    rows = chosen_rows(df, policy)
+    if rows[["brier", cost]].isna().any().any():
+        raise ValueError("Chosen rows have no outcomes. Is this the test split?")
+
+    p = rows["forecast_probability"].clip(LOG_LOSS_EPS, 1 - LOG_LOSS_EPS)
+    y = rows["y"]
+    metrics = {
+        "brier": rows["brier"].mean(),
+        "cost": rows[cost].mean(),
+        "accuracy": rows["correct"].mean(),
+        "log_loss": -(y * np.log(p) + (1 - y) * np.log(1 - p)).mean(),
+        "n_contexts": len(rows),
+    }
+    for action in ACTIONS:
+        metrics[f"share_{action}"] = (rows["action"] == action).mean()
+    return pd.Series(metrics)
+
+
+def select_actions(
+    scores: pd.DataFrame,
+    lam: float,
+    brier_col: str = "predicted_brier",
+    cost_col: str = "predicted_agent_cost",
+) -> pd.Series:
+    """Turn per-action predictions into a policy at cost penalty ``lam``.
+
+    For each context, choose the action with the lowest
+    ``brier + lam * cost``. Ties go to the cheaper action.
+
+    Args:
+        scores: One row per (context, action) with ``model``, ``question_id``,
+            ``action`` and the two prediction columns. This is the same shape
+            as the submission template.
+        lam: Cost penalty in Brier points per USD. ``0`` ignores cost.
+        brier_col: Column holding the (predicted) Brier score.
+        cost_col: Column holding the (predicted) cost.
+
+    Returns:
+        A policy indexed by ``(model, question_id)``.
+    """
+    action_rank = {action: rank for rank, action in enumerate(ACTIONS)}
+    ranked = scores.assign(
+        _loss=scores[brier_col] + lam * scores[cost_col],
+        _rank=scores["action"].map(action_rank),
+    ).sort_values([*CONTEXT_KEYS, "_rank"], kind="stable")
+    # idxmin returns the first minimum, which after sorting is the cheapest.
+    best = ranked.loc[ranked.groupby(CONTEXT_KEYS, sort=False)["_loss"].idxmin()]
+    return pd.Series(
+        best["action"].to_numpy(),
+        index=pd.MultiIndex.from_frame(best[CONTEXT_KEYS]),
+        name="action",
+    )
+
+
+def frontier(
+    df: pd.DataFrame,
+    scores: pd.DataFrame,
+    lambdas: Iterable[float],
+    cost: str = "agent_cost",
+    brier_col: str = "predicted_brier",
+    cost_col: str = "predicted_agent_cost",
+) -> pd.DataFrame:
+    """Evaluate the policy induced by ``scores`` at every cost penalty.
+
+    Args:
+        df: The core table to evaluate on.
+        scores: Per-action predictions, see :func:`select_actions`.
+        lambdas: Cost penalties to sweep.
+        cost: Realized cost column used for evaluation.
+        brier_col: Prediction column passed to :func:`select_actions`.
+        cost_col: Prediction column passed to :func:`select_actions`.
+
+    Returns:
+        One row per ``lam`` with the metrics of :func:`evaluate_policy`.
+    """
+    rows = []
+    for lam in lambdas:
+        policy = select_actions(scores, lam, brier_col=brier_col, cost_col=cost_col)
+        rows.append(evaluate_policy(df, policy, cost).rename(lam))
+    result = pd.DataFrame(rows)
+    result.index.name = "lam"
+    return result
+
+
+def bootstrap_draws(
+    df: pd.DataFrame,
+    policies: dict[str, pd.Series],
+    cost: str = "agent_cost",
+    n_boot: int = 2000,
+    seed: int = RANDOM_SEED,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Resample questions with replacement and recompute each policy's means.
+
+    Every policy is evaluated on the same resampled question sets, so
+    differences between policies are paired.
+
+    Args:
+        df: The core table to evaluate on.
+        policies: Policies to compare, by name. They must cover the same
+            contexts.
+        cost: Realized cost column.
+        n_boot: Number of bootstrap resamples.
+        seed: Random seed.
+
+    Returns:
+        ``(estimates, draws)``. ``estimates`` has one row per policy and
+        columns ``brier`` and ``cost`` on the full data. ``draws`` has one row
+        per resample and columns ``(policy, metric)``.
+    """
+    rows_by_policy = {name: chosen_rows(df, p) for name, p in policies.items()}
+    questions = np.unique(next(iter(rows_by_policy.values()))["question_id"])
+    rng = np.random.default_rng(seed)
+    # weights[b, q] = how often question q is drawn in resample b.
+    weights = rng.multinomial(
+        len(questions), np.full(len(questions), 1 / len(questions)), size=n_boot
+    )
+
+    estimates, draws = {}, {}
+    for name, rows in rows_by_policy.items():
+        per_question = (
+            rows.groupby("question_id")[["brier", cost]]
+            .agg(["sum", "size"])
+            .reindex(questions)
+        )
+        if per_question.isna().any().any():
+            raise ValueError(f"Policy {name!r} covers different questions.")
+        count = per_question["brier", "size"].to_numpy()
+        for metric, column in (("brier", "brier"), ("cost", cost)):
+            total = per_question[column, "sum"].to_numpy()
+            draws[name, metric] = weights @ total / (weights @ count)
+            estimates.setdefault(name, {})[metric] = total.sum() / count.sum()
+
+    return pd.DataFrame(estimates).T, pd.DataFrame(draws)
+
+
+def summarize_bootstrap(
+    estimates: pd.DataFrame,
+    draws: pd.DataFrame,
+    reference: str | None = None,
+    level: float = 0.95,
+) -> pd.DataFrame:
+    """Turn bootstrap draws into percentile confidence intervals.
+
+    Args:
+        estimates: Point estimates from :func:`bootstrap_draws`.
+        draws: Bootstrap draws from :func:`bootstrap_draws`.
+        reference: Optional policy name. If given, also report each policy's
+            difference to it (policy minus reference) with its interval.
+        level: Confidence level of the intervals.
+
+    Returns:
+        One row per ``(policy, metric)`` with ``estimate``, ``ci_low`` and
+        ``ci_high``, plus ``diff``, ``diff_low`` and ``diff_high`` if a
+        reference is given.
+    """
+    alpha = (1 - level) / 2
+    rows = []
+    for (name, metric), values in draws.items():
+        row = {
+            "policy": name,
+            "metric": metric,
+            "estimate": estimates.loc[name, metric],
+            "ci_low": np.quantile(values, alpha),
+            "ci_high": np.quantile(values, 1 - alpha),
+        }
+        if reference is not None:
+            diff = values - draws[reference, metric]
+            row["diff"] = estimates.loc[name, metric] - estimates.loc[reference, metric]
+            row["diff_low"] = np.quantile(diff, alpha)
+            row["diff_high"] = np.quantile(diff, 1 - alpha)
+        rows.append(row)
+    return pd.DataFrame(rows).set_index(["policy", "metric"])
