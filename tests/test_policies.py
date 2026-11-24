@@ -1,0 +1,182 @@
+"""Tests for policy formulations and their estimator choices."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from mlproject.data import OUTCOME_COLUMNS
+from mlproject.evaluation import select_actions
+from mlproject.policies import (
+    OutcomeModels,
+    fit_cost_sensitive_classifier,
+    fit_incremental_models,
+    fit_outcome_models,
+    fit_pairwise_models,
+    predict_action_scores,
+    predict_cost_sensitive_scores,
+    predict_incremental_scores,
+    predict_pairwise_scores,
+)
+
+
+class ConstantPredictor:
+    """Predict a constant value for every input row."""
+
+    def __init__(self, value):
+        """Store the value returned for every row."""
+        self.value = value
+
+    def predict(self, x):
+        """Return the stored value once per input row."""
+        return np.full(len(x), self.value)
+
+
+def test_outcome_predictions_are_clipped(toy_train):
+
+    models = OutcomeModels(
+        brier=ConstantPredictor(-0.5),
+        agent_cost=ConstantPredictor(-10),
+        estimator="test",
+    )
+
+    scores = predict_action_scores(models, toy_train)
+
+    assert (scores["predicted_brier"] == 0).all()
+    assert (scores["predicted_agent_cost"] == 0).all()
+
+
+def test_brier_predictions_upper_bound(toy_train):
+
+    models = OutcomeModels(
+        brier=ConstantPredictor(1.5),
+        agent_cost=ConstantPredictor(2),
+        estimator="test",
+    )
+
+    scores = predict_action_scores(models, toy_train)
+
+    assert (scores["predicted_brier"] == 1).all()
+    assert (scores["predicted_agent_cost"] == 2).all()
+
+
+def test_outcome_modeling_rejects_missing_targets(toy_train):
+
+    invalid_train = toy_train.copy()
+    invalid_train.loc[invalid_train.index[0], "brier"] = np.nan
+
+    with pytest.raises(ValueError, match="outcomes"):
+        fit_outcome_models(invalid_train)
+
+
+def test_outcome_modeling_rejects_missing_features(toy_train):
+
+    invalid_train = toy_train.drop(columns=["source"])
+
+    with pytest.raises(ValueError, match="Missing policy feature"):
+        fit_outcome_models(invalid_train)
+
+
+def test_outcome_modeling_rejects_nan_features(toy_train):
+
+    invalid_train = toy_train.copy()
+    invalid_train.loc[invalid_train.index[0], "source"] = np.nan
+
+    with pytest.raises(ValueError, match="missing values"):
+        fit_outcome_models(invalid_train)
+
+
+def test_prediction_rejects_unknown_actions(toy_train):
+
+    models = fit_outcome_models(toy_train)
+
+    invalid_test = toy_train.copy()
+    invalid_test.loc[invalid_test.index[0], "action"] = "unknown_action"
+
+    with pytest.raises(ValueError, match="unknown action"):
+        predict_action_scores(models, invalid_test)
+
+
+def test_prediction_rejects_duplicate_actions(toy_train):
+
+    models = fit_outcome_models(toy_train)
+
+    invalid_test = pd.concat([toy_train, toy_train.iloc[[0]]], ignore_index=True)
+
+    with pytest.raises(ValueError, match="duplicate"):
+        predict_action_scores(models, invalid_test)
+
+
+def _assert_scores(scores: pd.DataFrame, expected_rows: int) -> None:
+    # 1. Correct number of predictions
+    assert len(scores) == expected_rows
+    # 2. No missing predictions
+    assert scores[["predicted_brier", "predicted_agent_cost"]].notna().all().all()
+    # 3. Brier score must be between 0 and 1
+    assert scores["predicted_brier"].between(0, 1).all()
+    # 4. Cost cannot be negative
+    assert (scores["predicted_agent_cost"] >= 0).all()
+    # 5. No duplicate context-action combinations
+    assert not scores.duplicated(["model", "question_id", "action"]).any()
+    # 6. Every context must have a selected action
+    selected = select_actions(scores, lam=0)
+    n_contexts = scores[["model", "question_id"]].drop_duplicates().shape[0]
+
+    assert len(selected) == n_contexts
+    assert selected.index.is_unique
+
+
+def test_outcome_modeling_with_random_forest(toy_train: pd.DataFrame) -> None:
+    models = fit_outcome_models(toy_train, estimator="random_forest")
+    _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
+
+
+def test_outcome_modeling_with_ridge(toy_train: pd.DataFrame) -> None:
+    models = fit_outcome_models(toy_train, estimator="ridge")
+    _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
+
+
+def test_incremental_modeling(toy_train: pd.DataFrame) -> None:
+    models = fit_incremental_models(toy_train, estimator="ridge")
+    _assert_scores(predict_incremental_scores(models, toy_train), len(toy_train))
+
+
+def test_pairwise_ranking(toy_train: pd.DataFrame) -> None:
+    models = fit_pairwise_models(toy_train, lam=0.1, estimator="random_forest")
+    scores = predict_pairwise_scores(models, toy_train)
+    _assert_scores(scores, len(toy_train))
+
+
+def test_cost_sensitive_classification(toy_train: pd.DataFrame) -> None:
+    models = fit_cost_sensitive_classifier(toy_train, lam=0.1)
+    scores = predict_cost_sensitive_scores(models, toy_train)
+    _assert_scores(scores, len(toy_train))
+
+
+def test_predictions_ignore_test_outcomes(
+    toy_train: pd.DataFrame, toy_core: pd.DataFrame
+) -> None:
+    models = fit_outcome_models(toy_train)
+    test_rows = toy_core[toy_core["split"] == "test"].copy()
+    before = predict_action_scores(models, test_rows)
+    test_rows.loc[:, OUTCOME_COLUMNS] = 0.123
+    after = predict_action_scores(models, test_rows)
+    pd.testing.assert_frame_equal(before, after)
+
+
+def test_fitting_refuses_nontraining_rows(toy_core: pd.DataFrame) -> None:
+    non_train = toy_core[toy_core["split"] != "train"]
+    with pytest.raises(ValueError, match="training rows only"):
+        fit_outcome_models(non_train)
+    with pytest.raises(ValueError, match="training rows only"):
+        fit_incremental_models(non_train)
+    with pytest.raises(ValueError, match="training rows only"):
+        fit_pairwise_models(non_train)
+    with pytest.raises(ValueError, match="training rows only"):
+        fit_cost_sensitive_classifier(non_train, lam=0.1)
+
+
+def test_unknown_estimators_are_rejected(toy_train: pd.DataFrame) -> None:
+    with pytest.raises(ValueError, match="Unknown regressor"):
+        fit_outcome_models(toy_train, estimator="not-a-model")
+    with pytest.raises(ValueError, match="Unknown classifier"):
+        fit_cost_sensitive_classifier(toy_train, lam=0.1, estimator="not-a-model")
