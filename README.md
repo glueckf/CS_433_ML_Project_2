@@ -9,6 +9,8 @@ The full project description is in [proposal.md](proposal.md) (PDF:
 [group_3_multibudget_router_proposal.pdf](group_3_multibudget_router_proposal.pdf)).
 Where the data comes from is documented in
 [DATA_PROVENANCE.md](DATA_PROVENANCE.md).
+The four policy-learning formulations and their objectives are summarized in
+[POLICY_METHODS.md](POLICY_METHODS.md).
 
 ## Getting started
 

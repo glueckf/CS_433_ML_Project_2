@@ -84,7 +84,10 @@ OUTCOME_COLUMNS = [
 ]
 
 # The columns a policy may base its decision on.
-FEATURE_COLUMNS = CONTEXT_COLUMNS + ACTION_ATTRIBUTE_COLUMNS
+# ``model`` is known before routing and is a valid feature despite also being
+# part of the context key. Keep the complete model-input list here so policy
+# code and leakage checks use the same definition.
+FEATURE_COLUMNS = ["model"] + CONTEXT_COLUMNS + ACTION_ATTRIBUTE_COLUMNS
 
 ALL_COLUMNS = (
     IDENTIFIER_COLUMNS + CONTEXT_COLUMNS + ACTION_ATTRIBUTE_COLUMNS + OUTCOME_COLUMNS
@@ -171,7 +174,8 @@ def validate_core(df: pd.DataFrame) -> None:
     if varying:
         problems.append(f"context columns vary within a context: {varying}")
 
-    if df[IDENTIFIER_COLUMNS + FEATURE_COLUMNS].isna().any().any():
+    required_non_null = list(dict.fromkeys([*IDENTIFIER_COLUMNS, *FEATURE_COLUMNS]))
+    if df[required_non_null].isna().any().any():
         problems.append("identifier, context or action columns have missing values")
 
     is_test = df["split"] == "test"
