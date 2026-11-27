@@ -20,7 +20,17 @@ from sklearn.tree import DecisionTreeClassifier
 def _preprocessor(
     categorical_columns: Sequence[str], scale_numeric: bool
 ) -> ColumnTransformer:
-    """One-hot encode categoricals and optionally scale numeric columns."""
+    """Build shared preprocessing for categorical and numeric features.
+
+    Args:
+        categorical_columns: Feature names to one-hot encode. Unlisted
+            columns pass through, or are scaled when ``scale_numeric`` is true.
+        scale_numeric: Whether to standardize the non-categorical columns.
+
+    Returns:
+        An unfitted ``ColumnTransformer``. Unknown categorical values at
+        prediction time are ignored by the encoder.
+    """
     return ColumnTransformer(
         transformers=[
             (
@@ -44,6 +54,17 @@ def make_regressor(
     Supported ``name`` values are ``"random_forest"`` and ``"ridge"``. The
     returned object can predict one continuous target such as Brier, cost, or
     an incremental change.
+
+    Args:
+        name: ``"random_forest"`` or ``"ridge"``.
+        seed: Random seed used by estimators that use randomness.
+        categorical_columns: Feature names to one-hot encode before fitting.
+
+    Returns:
+        An unfitted scikit-learn pipeline with preprocessing and regressor.
+
+    Raises:
+        ValueError: If ``name`` is not a supported regressor.
     """
     if name == "random_forest":
         estimator = RandomForestRegressor(
@@ -82,27 +103,48 @@ def make_classifier(
     Supported ``name`` values are ``"random_forest"`` and
     ``"decision_tree"``. Decision trees are kept shallow by default for
     interpretability and to limit overfitting.
+
+    Args:
+        name: ``"random_forest"`` or ``"decision_tree"``.
+        seed: Random seed used by estimators that use randomness.
+        categorical_columns: Feature names to one-hot encode before fitting.
+        max_depth: Maximum tree depth for either classifier. ``None`` is not
+            accepted; use a positive integer to bound model complexity.
+        min_samples_leaf: Minimum leaf size for either classifier.
+
+    Returns:
+        An unfitted scikit-learn pipeline with preprocessing and classifier.
+
+    Raises:
+        ValueError: If the estimator name is unknown or either tree-size
+            parameter is not a positive integer.
     """
+    if (
+        not isinstance(max_depth, Integral)
+        or isinstance(max_depth, bool)
+        or max_depth < 1
+        or not isinstance(min_samples_leaf, Integral)
+        or isinstance(min_samples_leaf, bool)
+        or min_samples_leaf < 1
+    ):
+        raise ValueError("max_depth and min_samples_leaf must be positive integers.")
+
     if name == "random_forest":
+        # Apply both capacity controls here too, so callers can tune the
+        # random forest with the same arguments used for the decision tree.
+        # Class balancing gives rare optimal-action labels more influence;
+        # this reduces majority-label bias, while changing the objective from
+        # raw training accuracy to class-balanced accuracy.
         estimator = RandomForestClassifier(
             n_estimators=150,
-            min_samples_leaf=3,
+            max_depth=max_depth,
+            min_samples_leaf=min_samples_leaf,
             class_weight="balanced",
             random_state=seed,
             n_jobs=-1,
         )
     elif name == "decision_tree":
-        if (
-            not isinstance(max_depth, Integral)
-            or isinstance(max_depth, bool)
-            or max_depth < 1
-            or not isinstance(min_samples_leaf, Integral)
-            or isinstance(min_samples_leaf, bool)
-            or min_samples_leaf < 1
-        ):
-            raise ValueError(
-                "max_depth and min_samples_leaf must be positive integers."
-            )
+        # Use the same class-balanced label objective as the forest above.
         estimator = DecisionTreeClassifier(
             max_depth=max_depth,
             min_samples_leaf=min_samples_leaf,
