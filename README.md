@@ -25,6 +25,8 @@ make check        # lint + tests, the same checks CI runs
 ```
 
 Then read [WORKFLOW.md](WORKFLOW.md) before your first pull request.
+To pick a task, see [issues_guide/](issues_guide/README.md): every task is an
+issue on the [project board](https://github.com/users/glueckf/projects/1/views/2).
 
 ## Data
 
