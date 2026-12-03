@@ -2,9 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mlproject.baselines import fixed_policy, oracle_policy
+from mlproject.baselines import fixed_policy, market_rows, oracle_policy
 from mlproject.data import ACTIONS, DIRECT_ACTION
 from mlproject.evaluation import (
+    best_within_budget,
     bootstrap_draws,
     bootstrap_metric_draws,
     chosen_rows,
@@ -99,15 +100,12 @@ def test_generic_bootstrap_handles_market_and_action_shares(
     direct_rows["cost"] = direct_rows["agent_cost"]
     direct_rows["share_direct"] = 1.0
 
-    market_rows = toy_train[toy_train["action"] == DIRECT_ACTION].copy()
-    market_rows["brier"] = (
-        market_rows["external_market_probability"] - market_rows["y"]
-    ) ** 2
-    market_rows["cost"] = 0.0
-    market_rows["share_direct"] = 0.0
+    market = market_rows(toy_train)
+    market["cost"] = market["agent_cost"]
+    market["share_direct"] = 0.0
 
     estimates, draws = bootstrap_metric_draws(
-        {"direct": direct_rows, "market": market_rows},
+        {"direct": direct_rows, "market": market},
         metrics=("brier", "cost", "share_direct"),
         n_boot=100,
         seed=17,
@@ -119,3 +117,23 @@ def test_generic_bootstrap_handles_market_and_action_shares(
     assert estimates.loc["market", "brier"] == pytest.approx(0.25)
     assert (draws["market", "cost"] == 0.0).all()
     assert summary.loc[("market", "brier"), "diff_low"] > 0.0
+
+
+def test_best_within_budget_picks_lowest_affordable_brier() -> None:
+    curve = pd.DataFrame(
+        {"brier": [0.20, 0.15, 0.10], "cost": [0.01, 0.02, 0.05]}, index=[9, 1, 0]
+    )
+    assert best_within_budget(curve, budget=0.03).name == 1
+    assert best_within_budget(curve, budget=0.001).isna().all()
+
+
+def test_best_within_budget_chooses_on_another_curve() -> None:
+    train = pd.DataFrame({"brier": [0.20, 0.10], "cost": [0.01, 0.02]}, index=[1, 0])
+    validation = pd.DataFrame(
+        {"brier": [0.12, 0.30], "cost": [0.01, 0.04]}, index=[1, 0]
+    )
+    # Chosen on train (lam=0), reported on validation, even though it is worse
+    # there and costs more than the budget.
+    best = best_within_budget(validation, budget=0.03, choose_on=train)
+    assert best.name == 0
+    assert best["brier"] == pytest.approx(0.30)

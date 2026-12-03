@@ -12,6 +12,8 @@ from pathlib import Path
 import pandas as pd
 
 from mlproject.baselines import (
+    RULE_ACTION,
+    RULE_FEATURE,
     choose_threshold,
     fixed_policy,
     market_rows,
@@ -30,10 +32,6 @@ from mlproject.evaluation import (
 # Resample whole questions so results from different models on the same
 # question stay together in each bootstrap replicate.
 N_BOOT = 2_000
-# The simple baseline escalates only when the direct forecast is far from the
-# market probability. The distance is available before choosing an action.
-RULE_FEATURE = "direct_market_disagreement"
-RULE_ACTION = "routed_D3_T2"
 # Keep output location independent of the shell's current working directory.
 OUTPUT = Path(__file__).resolve().parents[1] / "results" / "baselines.csv"
 
@@ -100,7 +98,7 @@ def main() -> None:
     core = load_core()
     train = select_split(core, "train")
     validation = select_split(core, "validation")
-    threshold = choose_threshold(train)
+    threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
 
     def strategies(df: pd.DataFrame, seed_offset: int) -> dict[str, pd.Series]:
         # Random choices are reproducible, with a separate stream for each

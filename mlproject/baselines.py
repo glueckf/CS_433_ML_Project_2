@@ -3,9 +3,9 @@
 * fixed policies: always take the same action
 * random policy: pick an action at random for every context
 * threshold router: the binary baseline. Escalate from the direct answer to
-  one routed action when a pre-routing signal (by default the direct run's
-  uncertainty) exceeds a threshold. Sweeping the threshold traces its own
-  cost-quality curve.
+  one routed action when a pre-routing signal (by default the gap between
+  the direct answer and the market) exceeds a threshold. Sweeping the
+  threshold traces its own cost-quality curve.
 * oracle: the action with the best *realized* loss in hindsight. It uses
   outcomes that are unknown at decision time, so it is an unreachable upper
   bound, never a competitor.
@@ -13,12 +13,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import numpy as np
 import pandas as pd
 
 from mlproject.config import RANDOM_SEED
 from mlproject.data import ACTIONS, DIRECT_ACTION, context_index, contexts
-from mlproject.evaluation import chosen_rows, select_actions
+from mlproject.evaluation import chosen_rows, evaluate_policy, select_actions
+
+# The simple rule: escalate to D=3 when the direct answer is far from the
+# market. Every threshold function below uses these as its defaults, so the
+# threshold is always tuned and applied on the same signal.
+RULE_FEATURE = "direct_market_disagreement"
+RULE_ACTION = "routed_D3_T2"
 
 
 def fixed_policy(df: pd.DataFrame, action: str) -> pd.Series:
@@ -53,8 +61,8 @@ def random_policy(
 def threshold_router(
     df: pd.DataFrame,
     threshold: float,
-    feature: str = "direct_uncertainty",
-    routed_action: str = "routed_D2_T2",
+    feature: str = RULE_FEATURE,
+    routed_action: str = RULE_ACTION,
 ) -> pd.Series:
     """Escalate to ``routed_action`` wherever ``feature`` exceeds ``threshold``.
 
@@ -74,8 +82,8 @@ def threshold_router(
 
 def choose_threshold(
     train: pd.DataFrame,
-    feature: str = "direct_market_disagreement",
-    routed_action: str = "routed_D3_T2",
+    feature: str = RULE_FEATURE,
+    routed_action: str = RULE_ACTION,
 ) -> float:
     """Choose the threshold with the lowest train Brier score.
 
@@ -127,6 +135,41 @@ def market_rows(df: pd.DataFrame) -> pd.DataFrame:
     rows["agent_cost"] = 0.0
     rows["action"] = "market"
     return rows
+
+
+def threshold_frontier(
+    df: pd.DataFrame,
+    thresholds: Iterable[float],
+    feature: str = RULE_FEATURE,
+    routed_action: str = RULE_ACTION,
+    cost: str = "agent_cost",
+) -> pd.DataFrame:
+    """Evaluate the threshold router at every threshold.
+
+    This is the threshold router's counterpart to
+    :func:`mlproject.evaluation.frontier`: the threshold plays the role of the
+    cost penalty. ``inf`` gives always-direct, ``-inf`` always-routed.
+
+    Args:
+        df: The core table (train or validation rows).
+        thresholds: Thresholds to sweep.
+        feature: A pre-routing context column, see :func:`threshold_router`.
+        routed_action: The action to escalate to.
+        cost: Realized cost column used for evaluation.
+
+    Returns:
+        One row per threshold with the metrics of
+        :func:`mlproject.evaluation.evaluate_policy`.
+    """
+    rows = [
+        evaluate_policy(
+            df, threshold_router(df, t, feature, routed_action), cost
+        ).rename(t)
+        for t in thresholds
+    ]
+    result = pd.DataFrame(rows)
+    result.index.name = "threshold"
+    return result
 
 
 def oracle_policy(
