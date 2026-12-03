@@ -1,0 +1,147 @@
+"""Compare simple routing strategies on train and validation data.
+
+Run from the repository root with ``python -m scripts.run_baselines``. The
+generated CSV is a derived result under ``results/`` and is intentionally
+excluded from Git; the script is the reproducible source of that table.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+from mlproject.baselines import (
+    choose_threshold,
+    fixed_policy,
+    market_rows,
+    oracle_policy,
+    random_policy,
+    threshold_router,
+)
+from mlproject.config import RANDOM_SEED
+from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
+from mlproject.evaluation import (
+    bootstrap_metric_draws,
+    chosen_rows,
+    summarize_bootstrap,
+)
+
+# Resample whole questions so results from different models on the same
+# question stay together in each bootstrap replicate.
+N_BOOT = 2_000
+# The simple baseline escalates only when the direct forecast is far from the
+# market probability. The distance is available before choosing an action.
+RULE_FEATURE = "direct_market_disagreement"
+RULE_ACTION = "routed_D3_T2"
+# Keep output location independent of the shell's current working directory.
+OUTPUT = Path(__file__).resolve().parents[1] / "results" / "baselines.csv"
+
+
+def policy_rows(df: pd.DataFrame, policy: pd.Series, name: str) -> pd.DataFrame:
+    """Build per-context metrics for the shared bootstrap helper.
+
+    The market reference is calculated separately because it is not one of the
+    router's selectable actions.
+    """
+    rows = market_rows(df) if name == "market" else chosen_rows(df, policy).copy()
+
+    rows["cost"] = rows["agent_cost"]
+    for action in ACTIONS:
+        rows[f"share_{action}"] = (rows["action"] == action).astype(float)
+    metrics = ["question_id", "brier", "cost"] + [
+        f"share_{action}" for action in ACTIONS
+    ]
+    return rows[metrics]
+
+
+def summarize_split(
+    df: pd.DataFrame,
+    policies: dict[str, pd.Series],
+    reference: str,
+    split_seed: int,
+) -> pd.DataFrame:
+    """Bootstrap a split's strategy metrics and shape them for the output CSV."""
+    materialized = {
+        name: policy_rows(df, policy, name) for name, policy in policies.items()
+    }
+    metrics = (
+        "brier",
+        "cost",
+        *(f"share_{action}" for action in ACTIONS),
+    )
+    estimates, draws = bootstrap_metric_draws(
+        materialized,
+        metrics=metrics,
+        n_boot=N_BOOT,
+        seed=split_seed,
+    )
+    intervals = summarize_bootstrap(estimates, draws, reference=reference)
+
+    result: list[dict[str, object]] = []
+    split = "train" if df["split"].eq("train").all() else "validation"
+    for name in policies:
+        row: dict[str, object] = {"split": split, "strategy": name}
+        for metric in metrics:
+            stats = intervals.loc[(name, metric)]
+            row[metric] = stats["estimate"]
+            row[f"{metric}_ci_low"] = stats["ci_low"]
+            row[f"{metric}_ci_high"] = stats["ci_high"]
+            if metric in ("brier", "cost"):
+                row[f"diff_{metric}_to_best_fixed"] = stats["diff"]
+                row[f"diff_{metric}_to_best_fixed_ci_low"] = stats["diff_low"]
+                row[f"diff_{metric}_to_best_fixed_ci_high"] = stats["diff_high"]
+        result.append(row)
+    return pd.DataFrame(result)
+
+
+def main() -> None:
+    """Build strategy policies and write the summary CSV."""
+    core = load_core()
+    train = select_split(core, "train")
+    validation = select_split(core, "validation")
+    threshold = choose_threshold(train)
+
+    def strategies(df: pd.DataFrame, seed_offset: int) -> dict[str, pd.Series]:
+        # Random choices are reproducible, with a separate stream for each
+        # split. The oracle is a hindsight upper bound, not a deployable policy.
+        return {
+            "always_direct": fixed_policy(df, DIRECT_ACTION),
+            "always_D2": fixed_policy(df, "routed_D2_T2"),
+            "always_D3": fixed_policy(df, "routed_D3_T2"),
+            "random": random_policy(df, seed=RANDOM_SEED + seed_offset),
+            "simple_rule": threshold_router(
+                df, threshold, feature=RULE_FEATURE, routed_action=RULE_ACTION
+            ),
+            "oracle": oracle_policy(df),
+            "market": pd.Series("market", index=df.index[:0]),
+        }
+
+    train_policies = strategies(train, 0)
+    validation_policies = strategies(validation, 1)
+    fixed_names = ("always_direct", "always_D2", "always_D3")
+    # Choose the reference using training Brier only, then keep that same fixed
+    # option when reporting train and validation differences.
+    best_fixed = min(
+        fixed_names,
+        key=lambda name: chosen_rows(train, train_policies[name])["brier"].mean(),
+    )
+    summaries = pd.concat(
+        [
+            summarize_split(train, train_policies, best_fixed, RANDOM_SEED),
+            summarize_split(
+                validation, validation_policies, best_fixed, RANDOM_SEED + 1
+            ),
+        ],
+        ignore_index=True,
+    )
+    summaries["simple_rule_threshold"] = threshold
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    summaries.to_csv(OUTPUT, index=False)
+    print(f"Wrote {OUTPUT}")
+    print(f"Selected simple-rule threshold on train: {threshold:.6g}")
+    print(summaries[["split", "strategy", "brier", "cost"]].to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

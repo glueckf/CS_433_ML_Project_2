@@ -18,7 +18,7 @@ import pandas as pd
 
 from mlproject.config import RANDOM_SEED
 from mlproject.data import ACTIONS, DIRECT_ACTION, context_index, contexts
-from mlproject.evaluation import select_actions
+from mlproject.evaluation import chosen_rows, select_actions
 
 
 def fixed_policy(df: pd.DataFrame, action: str) -> pd.Series:
@@ -70,6 +70,63 @@ def threshold_router(
     signal = contexts(df)[feature]
     actions = np.where(signal > threshold, routed_action, DIRECT_ACTION)
     return pd.Series(actions, index=signal.index, name="action")
+
+
+def choose_threshold(
+    train: pd.DataFrame,
+    feature: str = "direct_market_disagreement",
+    routed_action: str = "routed_D3_T2",
+) -> float:
+    """Choose the threshold with the lowest train Brier score.
+
+    Candidate thresholds reproduce every distinct policy the strict
+    ``feature > threshold`` rule can make, including all-routed and all-direct.
+    Ties favor lower mean agent cost. This function should receive training
+    data only; apply its returned threshold unchanged to validation data.
+
+    Args:
+        train: Training rows with observed outcomes.
+        feature: Pre-routing context signal used by :func:`threshold_router`.
+        routed_action: Action selected when the signal exceeds the threshold.
+
+    Returns:
+        The selected numeric cutoff. It may be negative or positive infinity
+        when an always-routed or always-direct policy is best.
+    """
+    signal = contexts(train)[feature]
+    candidates = np.r_[-np.inf, np.sort(signal.unique()), np.inf]
+    ranked: list[tuple[float, float, float]] = []
+    for threshold in candidates:
+        policy = threshold_router(
+            train,
+            threshold=float(threshold),
+            feature=feature,
+            routed_action=routed_action,
+        )
+        rows = chosen_rows(train, policy)
+        ranked.append((rows["brier"].mean(), rows["agent_cost"].mean(), threshold))
+    return float(min(ranked, key=lambda row: (row[0], row[1], row[2]))[2])
+
+
+def market_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """Return one market-reference forecast row per context.
+
+    The market forecast is not one of the router's selectable actions. Its
+    Brier score is calculated directly from the market probability and outcome,
+    and its agent cost is zero. This is an evaluation baseline only.
+
+    Args:
+        df: A train or validation subset with observed outcomes.
+
+    Returns:
+        One row per context, labeled ``market`` and retaining question IDs for
+        evaluation and question-level bootstrap resampling.
+    """
+    rows = df[df["action"] == DIRECT_ACTION].copy()
+    rows["brier"] = (rows["external_market_probability"] - rows["y"]) ** 2
+    rows["agent_cost"] = 0.0
+    rows["action"] = "market"
+    return rows
 
 
 def oracle_policy(

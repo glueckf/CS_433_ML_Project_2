@@ -163,10 +163,11 @@ def bootstrap_draws(
     n_boot: int = 2000,
     seed: int = RANDOM_SEED,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Resample questions with replacement and recompute each policy's means.
+    """Bootstrap Brier and cost means for action policies.
 
-    Every policy is evaluated on the same resampled question sets, so
-    differences between policies are paired.
+    This action-policy convenience wrapper selects each policy's rows with
+    :func:`chosen_rows`, then delegates the shared question resampling to
+    :func:`bootstrap_metric_draws`. Every policy uses the same question draws.
 
     Args:
         df: The core table to evaluate on.
@@ -181,8 +182,59 @@ def bootstrap_draws(
         columns ``brier`` and ``cost`` on the full data. ``draws`` has one row
         per resample and columns ``(policy, metric)``.
     """
-    rows_by_policy = {name: chosen_rows(df, p) for name, p in policies.items()}
-    questions = np.unique(next(iter(rows_by_policy.values()))["question_id"])
+    rows_by_policy = {}
+    for name, policy in policies.items():
+        rows = chosen_rows(df, policy).copy()
+        rows["cost"] = rows[cost]
+        rows_by_policy[name] = rows
+    return bootstrap_metric_draws(
+        rows_by_policy,
+        metrics=("brier", "cost"),
+        n_boot=n_boot,
+        seed=seed,
+    )
+
+
+def bootstrap_metric_draws(
+    rows_by_policy: dict[str, pd.DataFrame],
+    metrics: tuple[str, ...],
+    n_boot: int = 2000,
+    seed: int = RANDOM_SEED,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Bootstrap arbitrary per-context metrics by question for each strategy.
+
+    This supports metrics beyond the standard policy evaluator, such as action
+    shares and reference forecasts that are not selectable actions (for
+    example, the external market probability). Every input frame must contain
+    one row per evaluated context, a ``question_id`` column, and non-null values
+    for all requested metrics.
+
+    All strategies use the same question resamples, making comparisons paired.
+
+    Args:
+        rows_by_policy: Per-context result rows keyed by strategy name.
+        metrics: Numeric columns to estimate and bootstrap.
+        n_boot: Number of bootstrap resamples.
+        seed: Random seed used to generate the shared question weights.
+
+    Returns:
+        ``(estimates, draws)``. ``estimates`` has one row per strategy and one
+        column per metric. ``draws`` has one row per resample and columns
+        ``(strategy, metric)``.
+
+    Raises:
+        ValueError: If inputs are empty, metrics are missing, or strategies do
+            not cover the same question IDs.
+    """
+    if not rows_by_policy:
+        raise ValueError("At least one strategy is required for bootstrapping.")
+    if not metrics or len(set(metrics)) != len(metrics):
+        raise ValueError("Provide one or more unique metric column names.")
+
+    first_rows = next(iter(rows_by_policy.values()))
+    if "question_id" not in first_rows or first_rows.empty:
+        raise ValueError("Each strategy needs non-empty rows with question_id.")
+    questions = np.unique(first_rows["question_id"])
     rng = np.random.default_rng(seed)
     # weights[b, q] = how often question q is drawn in resample b.
     weights = rng.multinomial(
@@ -191,16 +243,20 @@ def bootstrap_draws(
 
     estimates, draws = {}, {}
     for name, rows in rows_by_policy.items():
-        per_question = (
-            rows.groupby("question_id")[["brier", cost]]
-            .agg(["sum", "size"])
-            .reindex(questions)
-        )
+        missing = {"question_id", *metrics} - set(rows.columns)
+        if missing:
+            raise ValueError(f"Strategy {name!r} is missing columns {sorted(missing)}.")
+        if rows[list(metrics)].isna().any().any():
+            raise ValueError(f"Strategy {name!r} has missing bootstrap metrics.")
+        per_question = rows.groupby("question_id")[list(metrics)].agg(["sum", "size"])
+        if set(per_question.index) != set(questions):
+            raise ValueError(f"Strategy {name!r} covers different questions.")
+        per_question = per_question.reindex(questions)
         if per_question.isna().any().any():
-            raise ValueError(f"Policy {name!r} covers different questions.")
-        count = per_question["brier", "size"].to_numpy()
-        for metric, column in (("brier", "brier"), ("cost", cost)):
-            total = per_question[column, "sum"].to_numpy()
+            raise ValueError(f"Strategy {name!r} has incomplete question metrics.")
+        count = per_question[metrics[0], "size"].to_numpy()
+        for metric in metrics:
+            total = per_question[metric, "sum"].to_numpy()
             draws[name, metric] = weights @ total / (weights @ count)
             estimates.setdefault(name, {})[metric] = total.sum() / count.sum()
 
@@ -216,8 +272,10 @@ def summarize_bootstrap(
     """Turn bootstrap draws into percentile confidence intervals.
 
     Args:
-        estimates: Point estimates from :func:`bootstrap_draws`.
-        draws: Bootstrap draws from :func:`bootstrap_draws`.
+        estimates: Point estimates from :func:`bootstrap_draws` or
+            :func:`bootstrap_metric_draws`.
+        draws: Bootstrap draws from :func:`bootstrap_draws` or
+            :func:`bootstrap_metric_draws`.
         reference: Optional policy name. If given, also report each policy's
             difference to it (policy minus reference) with its interval.
         level: Confidence level of the intervals.
