@@ -43,14 +43,17 @@ ORACLE_LAMBDAS = np.r_[0.0, np.geomspace(0.1, 100, 40)]
 BUDGET_ACTION = "routed_D2_T2"
 
 
-def rule_thresholds(train: pd.DataFrame) -> np.ndarray:
+def rule_thresholds(train: pd.DataFrame, chosen: float) -> np.ndarray:
     """Thresholds for the simple-rule curve, from always-D3 to always-direct.
 
     Quantiles of the training signal give evenly spaced points along the
-    curve. The two infinities add the end points.
+    curve. The two infinities add the end points. The threshold picked by
+    ``choose_threshold()`` is added too, so that ``best_within_budget()`` can
+    land on the same point as the star instead of a neighbour on the grid.
     """
     signal = train.drop_duplicates(["model", "question_id"])[RULE_FEATURE]
-    return np.r_[-np.inf, np.quantile(signal, np.linspace(0, 1, 41)), np.inf]
+    quantiles = np.quantile(signal, np.linspace(0, 1, 41))
+    return np.r_[-np.inf, np.unique(np.r_[quantiles, chosen]), np.inf]
 
 
 def main() -> None:
@@ -58,7 +61,7 @@ def main() -> None:
     core = load_core()
     splits = {name: select_split(core, name) for name in ("train", "validation")}
     threshold = choose_threshold(splits["train"], RULE_FEATURE, RULE_ACTION)
-    thresholds = rule_thresholds(splits["train"])
+    thresholds = rule_thresholds(splits["train"], threshold)
 
     curves, budgets = {}, {}
     for name, df in splits.items():
