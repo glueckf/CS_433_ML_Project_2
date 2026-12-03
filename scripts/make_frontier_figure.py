@@ -89,7 +89,7 @@ def main() -> None:
     print(f"Simple-rule threshold, chosen on train: {threshold:.3g}")
     print(f"Budget = always-D2 cost: train ${budgets['train']:.4f}, ", end="")
     print(f"validation ${budgets['validation']:.4f}")
-    print("Best validation Brier within budget (point chosen on train):")
+    print("Best validation Brier (setting chosen on train under the train D=2 budget):")
     for label, curve in curves["validation"].items():
         best = best_within_budget(
             curve, budgets["train"], choose_on=curves["train"][label]
