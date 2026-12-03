@@ -9,18 +9,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from mlproject.baselines import (
+    choose_threshold,
     fixed_policy,
+    market_rows,
     oracle_policy,
     random_policy,
     threshold_router,
 )
 from mlproject.config import RANDOM_SEED
-from mlproject.data import ACTIONS, DIRECT_ACTION, contexts, load_core, select_split
-from mlproject.evaluation import chosen_rows
+from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
+from mlproject.evaluation import (
+    bootstrap_metric_draws,
+    chosen_rows,
+    summarize_bootstrap,
+)
 
 # Resample whole questions so results from different models on the same
 # question stay together in each bootstrap replicate.
@@ -33,53 +38,21 @@ RULE_ACTION = "routed_D3_T2"
 OUTPUT = Path(__file__).resolve().parents[1] / "results" / "baselines.csv"
 
 
-def choose_threshold(train: pd.DataFrame) -> float:
-    """Choose the disagreement cutoff with the best train Brier score.
-
-    Ties are resolved by lower mean agent cost. The rule escalates only when
-    disagreement is strictly greater than the cutoff.
-    """
-    signal = contexts(train)[RULE_FEATURE]
-    # A cutoff at each observed value covers every distinct policy this strict
-    # ``> threshold`` rule can make, plus the all-routed and all-direct cases.
-    candidates = np.r_[-np.inf, np.sort(signal.unique()), np.inf]
-    ranked: list[tuple[float, float, float]] = []
-    for threshold in candidates:
-        policy = threshold_router(
-            train,
-            threshold=float(threshold),
-            feature=RULE_FEATURE,
-            routed_action=RULE_ACTION,
-        )
-        rows = chosen_rows(train, policy)
-        # Select by forecast quality, then prefer the cheaper rule when scores
-        # tie. Validation is deliberately not used to tune this cutoff.
-        ranked.append((rows["brier"].mean(), rows["agent_cost"].mean(), threshold))
-    return float(min(ranked, key=lambda row: (row[0], row[1], row[2]))[2])
-
-
-def market_rows(df: pd.DataFrame) -> pd.DataFrame:
-    """Return market-only forecasts, retaining question IDs for resampling.
-
-    Market is a reference line rather than one of the actions the router can
-    choose, so its Brier score is calculated directly and its agent cost is 0.
-    """
-    rows = df[df["action"] == DIRECT_ACTION].copy()
-    rows["brier"] = (rows["external_market_probability"] - rows["y"]) ** 2
-    rows["agent_cost"] = 0.0
-    rows["action"] = "market"
-    return rows
-
-
 def policy_rows(df: pd.DataFrame, policy: pd.Series, name: str) -> pd.DataFrame:
-    """Return the realized row for each context under one named strategy."""
-    if name == "market":
-        return market_rows(df)
-    rows = chosen_rows(df, policy).copy()
-    rows["action"] = policy.reindex(
-        pd.MultiIndex.from_frame(rows[["model", "question_id"]])
-    ).to_numpy()
-    return rows
+    """Build per-context metrics for the shared bootstrap helper.
+
+    The market reference is calculated separately because it is not one of the
+    router's selectable actions.
+    """
+    rows = market_rows(df) if name == "market" else chosen_rows(df, policy).copy()
+
+    rows["cost"] = rows["agent_cost"]
+    for action in ACTIONS:
+        rows[f"share_{action}"] = (rows["action"] == action).astype(float)
+    metrics = ["question_id", "brier", "cost"] + [
+        f"share_{action}" for action in ACTIONS
+    ]
+    return rows[metrics]
 
 
 def summarize_split(
@@ -88,106 +61,38 @@ def summarize_split(
     reference: str,
     split_seed: int,
 ) -> pd.DataFrame:
-    """Summarize means, 95% question-bootstrap intervals and paired deltas.
-
-    Each question can have several model contexts. The bootstrap draws question
-    IDs and reweights all their contexts together, then divides by the number
-    of contexts in that draw to recover the overall mean/share.
-    """
-    names = list(policies)
-    materialized = {name: policy_rows(df, policies[name], name) for name in names}
-    questions = np.sort(df["question_id"].unique())
-    rng = np.random.default_rng(split_seed)
-    # Each row of weights says how often each question was sampled in one
-    # replicate. Reusing these weights across strategies makes comparisons
-    # paired and reduces noise in the difference intervals.
-    weights = rng.multinomial(
-        len(questions), np.full(len(questions), 1 / len(questions)), size=N_BOOT
+    """Bootstrap a split's strategy metrics and shape them for the output CSV."""
+    materialized = {
+        name: policy_rows(df, policy, name) for name, policy in policies.items()
+    }
+    metrics = (
+        "brier",
+        "cost",
+        *(f"share_{action}" for action in ACTIONS),
     )
-    output: list[dict[str, object]] = []
-
-    for name, rows in materialized.items():
-        metrics = pd.DataFrame(index=rows.index)
-        metrics["brier"] = rows["brier"].to_numpy()
-        metrics["cost"] = rows["agent_cost"].to_numpy()
-        for action in ACTIONS:
-            metrics[f"share_{action}"] = (rows["action"] == action).astype(float)
-
-        # Sum metric values within each question; apply the same question
-        # weights to both sums and context counts to form each bootstrap mean.
-        per_question = (
-            metrics.assign(question_id=rows["question_id"].to_numpy())
-            .groupby("question_id", sort=True)
-            .sum()
-            .reindex(questions, fill_value=0)
-        )
-        counts = rows.groupby("question_id").size().reindex(questions, fill_value=0)
-        draw_denominator = weights @ counts.to_numpy()
-        draw_values = weights @ per_question.to_numpy() / draw_denominator[:, None]
-        means = metrics.mean()
-        result: dict[str, object] = {
-            "split": "train" if df["split"].eq("train").all() else "validation",
-            "strategy": name,
-        }
-        for column, metric in enumerate(metrics.columns):
-            result[metric] = means[metric]
-            result[f"{metric}_ci_low"] = np.quantile(draw_values[:, column], 0.025)
-            result[f"{metric}_ci_high"] = np.quantile(draw_values[:, column], 0.975)
-        output.append(result)
-
-    summary = pd.DataFrame(output).set_index("strategy", drop=False)
-    # Add columns now so every strategy gets an explicit difference and interval
-    # against the same fixed-policy reference.
-    for metric in ("brier", "cost"):
-        for suffix in ("", "_ci_low", "_ci_high"):
-            summary[f"diff_{metric}_to_best_fixed{suffix}"] = np.nan
-    ref_rows = materialized[reference]
-    ref_metrics = pd.DataFrame(
-        {"brier": ref_rows["brier"], "cost": ref_rows["agent_cost"]}
+    estimates, draws = bootstrap_metric_draws(
+        materialized,
+        metrics=metrics,
+        n_boot=N_BOOT,
+        seed=split_seed,
     )
-    ref_per_question = (
-        ref_metrics.assign(question_id=ref_rows["question_id"].to_numpy())
-        .groupby("question_id", sort=True)
-        .sum()
-        .reindex(questions, fill_value=0)
-    )
-    ref_counts = ref_rows.groupby("question_id").size().reindex(questions, fill_value=0)
-    ref_draws = (
-        weights
-        @ ref_per_question.to_numpy()
-        / (weights @ ref_counts.to_numpy())[:, None]
-    )
-    ref_mean = ref_metrics.mean()
+    intervals = summarize_bootstrap(estimates, draws, reference=reference)
 
-    # Paired question-level deltas answer whether a strategy beats the fixed
-    # reference; for Brier, negative values favor the strategy being compared.
-    for name, rows in materialized.items():
-        metrics = pd.DataFrame({"brier": rows["brier"], "cost": rows["agent_cost"]})
-        per_question = (
-            metrics.assign(question_id=rows["question_id"].to_numpy())
-            .groupby("question_id", sort=True)
-            .sum()
-            .reindex(questions, fill_value=0)
-        )
-        counts = rows.groupby("question_id").size().reindex(questions, fill_value=0)
-        draws = (
-            weights @ per_question.to_numpy() / (weights @ counts.to_numpy())[:, None]
-        )
-        for column, metric in enumerate(("brier", "cost")):
-            delta = draws[:, column] - ref_draws[:, column]
-            # ``at`` writes by the strategy/column labels. ``get_loc`` may be
-            # typed as returning a slice or mask as well as an integer, which
-            # does not satisfy ``iat``'s strictly positional index type.
-            summary.at[name, f"diff_{metric}_to_best_fixed"] = (
-                metrics[metric].mean() - ref_mean[metric]
-            )
-            summary.at[name, f"diff_{metric}_to_best_fixed_ci_low"] = np.quantile(
-                delta, 0.025
-            )
-            summary.at[name, f"diff_{metric}_to_best_fixed_ci_high"] = np.quantile(
-                delta, 0.975
-            )
-    return summary.reset_index(drop=True)
+    result: list[dict[str, object]] = []
+    split = "train" if df["split"].eq("train").all() else "validation"
+    for name in policies:
+        row: dict[str, object] = {"split": split, "strategy": name}
+        for metric in metrics:
+            stats = intervals.loc[(name, metric)]
+            row[metric] = stats["estimate"]
+            row[f"{metric}_ci_low"] = stats["ci_low"]
+            row[f"{metric}_ci_high"] = stats["ci_high"]
+            if metric in ("brier", "cost"):
+                row[f"diff_{metric}_to_best_fixed"] = stats["diff"]
+                row[f"diff_{metric}_to_best_fixed_ci_low"] = stats["diff_low"]
+                row[f"diff_{metric}_to_best_fixed_ci_high"] = stats["diff_high"]
+        result.append(row)
+    return pd.DataFrame(result)
 
 
 def main() -> None:

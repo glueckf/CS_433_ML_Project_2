@@ -6,6 +6,8 @@ from mlproject.baselines import fixed_policy, oracle_policy
 from mlproject.data import ACTIONS, DIRECT_ACTION
 from mlproject.evaluation import (
     bootstrap_draws,
+    bootstrap_metric_draws,
+    chosen_rows,
     evaluate_policy,
     frontier,
     select_actions,
@@ -87,3 +89,33 @@ def test_bootstrap_is_reproducible_and_paired(toy_train: pd.DataFrame) -> None:
     same = first.loc["same", "brier"]
     assert same["diff_low"] == same["diff_high"] == pytest.approx(0.0)
     assert same["ci_low"] <= same["estimate"] <= same["ci_high"]
+
+
+def test_generic_bootstrap_handles_market_and_action_shares(
+    toy_train: pd.DataFrame,
+) -> None:
+    direct_policy = fixed_policy(toy_train, DIRECT_ACTION)
+    direct_rows = chosen_rows(toy_train, direct_policy)
+    direct_rows["cost"] = direct_rows["agent_cost"]
+    direct_rows["share_direct"] = 1.0
+
+    market_rows = toy_train[toy_train["action"] == DIRECT_ACTION].copy()
+    market_rows["brier"] = (
+        market_rows["external_market_probability"] - market_rows["y"]
+    ) ** 2
+    market_rows["cost"] = 0.0
+    market_rows["share_direct"] = 0.0
+
+    estimates, draws = bootstrap_metric_draws(
+        {"direct": direct_rows, "market": market_rows},
+        metrics=("brier", "cost", "share_direct"),
+        n_boot=100,
+        seed=17,
+    )
+    summary = summarize_bootstrap(estimates, draws, reference="direct")
+
+    assert estimates.loc["direct", "share_direct"] == 1.0
+    assert estimates.loc["market", "share_direct"] == 0.0
+    assert estimates.loc["market", "brier"] == pytest.approx(0.25)
+    assert (draws["market", "cost"] == 0.0).all()
+    assert summary.loc[("market", "brier"), "diff_low"] > 0.0

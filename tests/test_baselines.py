@@ -2,7 +2,9 @@ import pandas as pd
 import pytest
 
 from mlproject.baselines import (
+    choose_threshold,
     fixed_policy,
+    market_rows,
     oracle_policy,
     random_policy,
     threshold_router,
@@ -26,6 +28,33 @@ def test_threshold_router_escalates_only_above_threshold(
     policy = threshold_router(toy_train, threshold=0.9)
     assert policy[("b", "q1")] == "routed_D2_T2"
     assert (policy.drop(("b", "q1")) == DIRECT_ACTION).all()
+
+
+def test_choose_threshold_selects_lowest_train_brier(toy_train: pd.DataFrame) -> None:
+    threshold = choose_threshold(
+        toy_train,
+        feature="direct_market_disagreement",
+        routed_action="routed_D3_T2",
+    )
+    # On this fixture, always choosing D3 has the lowest train Brier score.
+    assert threshold == float("-inf")
+    policy = threshold_router(
+        toy_train,
+        threshold,
+        feature="direct_market_disagreement",
+        routed_action="routed_D3_T2",
+    )
+    assert (policy == "routed_D3_T2").all()
+
+
+def test_market_rows_are_reference_forecasts(toy_train: pd.DataFrame) -> None:
+    rows = market_rows(toy_train)
+
+    assert len(rows) == 4
+    assert rows["action"].eq("market").all()
+    # The fixture's market probability is 0.5 and every outcome is binary.
+    assert rows["brier"].eq(0.25).all()
+    assert rows["agent_cost"].eq(0.0).all()
 
 
 def test_random_policy_is_reproducible(toy_train: pd.DataFrame) -> None:
