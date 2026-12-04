@@ -33,6 +33,11 @@ DIRECT_ACTION = "direct_D0_T2"
 ACTIONS = (DIRECT_ACTION, "routed_D2_T2", "routed_D3_T2")
 SPLITS = ("train", "validation", "test")
 CONTEXT_KEYS = ["model", "question_id"]
+# Every base model and question source in the dataset. They are fixed here
+# rather than read from the data, so that one-hot columns are the same for
+# every split.
+MODELS = ("deepseek", "gemini", "mini", "nano", "sonnet")
+SOURCES = ("infer", "manifold", "metaculus", "polymarket")
 
 IDENTIFIER_COLUMNS = ["model", "question_id", "date", "split"]
 CONTEXT_COLUMNS = [

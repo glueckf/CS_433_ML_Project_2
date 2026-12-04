@@ -3,6 +3,14 @@
 Each formulation builds its training target and translates estimator outputs
 into per-action scores. Estimator implementations live in ``estimators.py``.
 Only decision-time context and known action attributes are model inputs.
+
+Every ``predict_*`` function returns the same kind of table, so all methods
+plug into the same evaluation. It has one row per ``(model, question_id,
+action)`` with ``predicted_brier`` and ``predicted_agent_cost``
+(``SCORE_COLUMNS``), the shape of ``data/submission_template.csv``.
+``select_actions`` and ``frontier`` in ``evaluation.py`` take it from there.
+Pairwise ranking and cost-sensitive classification only rank the options:
+their cost column is 0, so pick with ``lam=0``.
 """
 
 from __future__ import annotations
