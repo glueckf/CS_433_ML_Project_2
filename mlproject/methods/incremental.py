@@ -36,6 +36,7 @@ def fit_incremental_models(
     train_df: pd.DataFrame,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
+    settings: dict | None = None,
 ) -> IncrementalModels:
     """Train direct-outcome regressors and routed-delta regressors.
 
@@ -43,6 +44,8 @@ def fit_incremental_models(
         train_df: Complete training data with each action once per context.
         estimator: Regressor factory name supported by ``make_regressor``.
         seed: Base random seed; each fitted model receives a distinct seed.
+        settings: Overrides for the model's default settings, such as
+            ``{"max_depth": 4}``. See ``estimators.py``.
 
     Returns:
         Three fitted regressors: direct Brier, plus routed-action changes in
@@ -82,13 +85,22 @@ def fit_incremental_models(
     paired["delta_cost"] = paired["agent_cost"] - paired["agent_cost_direct"]
     models = IncrementalModels(
         direct_brier=make_regressor(
-            estimator, seed=seed, categorical_columns=REGRESSION_CATEGORICAL_COLUMNS
+            estimator,
+            seed=seed,
+            categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
+            **(settings or {}),
         ),
         delta_brier=make_regressor(
-            estimator, seed=seed + 1, categorical_columns=REGRESSION_CATEGORICAL_COLUMNS
+            estimator,
+            seed=seed + 1,
+            categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
+            **(settings or {}),
         ),
         delta_cost=make_regressor(
-            estimator, seed=seed + 2, categorical_columns=REGRESSION_CATEGORICAL_COLUMNS
+            estimator,
+            seed=seed + 2,
+            categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
+            **(settings or {}),
         ),
         estimator=estimator,
     )

@@ -98,6 +98,7 @@ def fit_pairwise_models(
     lam: float = 0.0,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
+    settings: dict | None = None,
 ) -> PairwiseModels:
     """Fit a classifier to prefer the lower-loss action in every pair.
 
@@ -107,6 +108,8 @@ def fit_pairwise_models(
             pair labels.
         estimator: Classifier factory name supported by ``make_classifier``.
         seed: Random seed passed to the classifier factory.
+        settings: Overrides for the model's default settings, such as
+            ``{"max_depth": 4}``. See ``estimators.py``.
 
     Returns:
         A fitted pairwise classifier. Its positive class means the first
@@ -130,7 +133,10 @@ def fit_pairwise_models(
         loss_b = losses.at[context_key, row["action_b"]]
         labels.append(int(loss_a <= loss_b))  # ties favor the cheaper first action
     classifier = make_classifier(
-        estimator, seed=seed, categorical_columns=PAIR_CATEGORICAL_COLUMNS
+        estimator,
+        seed=seed,
+        categorical_columns=PAIR_CATEGORICAL_COLUMNS,
+        **(settings or {}),
     )
     classifier.fit(pair_features[PAIR_FEATURE_COLUMNS], np.asarray(labels))
     return PairwiseModels(classifier, lam, estimator)

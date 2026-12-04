@@ -174,3 +174,24 @@ def test_ridge_scales_numeric_features(sample_features):
         scaler.mean_,
         sample_features["signal"].mean(),
     )
+
+
+def test_random_forest_classifier_has_no_depth_limit_by_default() -> None:
+    forest = make_classifier("random_forest").named_steps["estimator"]
+    assert forest.max_depth is None
+    assert forest.min_samples_leaf == 3
+
+
+@pytest.mark.parametrize(
+    ("factory", "name", "settings"),
+    [
+        (make_classifier, "random_forest", {"max_depth": 4, "min_samples_leaf": 2}),
+        (make_classifier, "decision_tree", {"max_depth": None}),
+        (make_regressor, "random_forest", {"max_depth": 3, "min_samples_leaf": 8}),
+        (make_regressor, "ridge", {"alpha": 10.0}),
+    ],
+)
+def test_settings_reach_the_estimator(factory, name, settings) -> None:
+    estimator = factory(name, **settings).named_steps["estimator"]
+    for key, value in settings.items():
+        assert getattr(estimator, key) == value

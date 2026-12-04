@@ -34,6 +34,7 @@ def fit_outcome_models(
     train_df: pd.DataFrame,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
+    settings: dict | None = None,
 ) -> OutcomeModels:
     """Train one regressor for Brier score and one for agent cost.
 
@@ -42,6 +43,8 @@ def fit_outcome_models(
             Brier and agent-cost outcomes.
         estimator: Regressor factory name supported by ``make_regressor``.
         seed: Base random seed; each fitted model receives a distinct seed.
+        settings: Overrides for the model's default settings, such as
+            ``{"max_depth": 4}``. See ``estimators.py``.
 
     Returns:
         Fitted Brier and cost pipelines. At scoring time they predict one
@@ -49,10 +52,16 @@ def fit_outcome_models(
     """
     _require_training_data(train_df, "fit_outcome_models")
     brier_model = make_regressor(
-        estimator, seed=seed, categorical_columns=REGRESSION_CATEGORICAL_COLUMNS
+        estimator,
+        seed=seed,
+        categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
+        **(settings or {}),
     )
     cost_model = make_regressor(
-        estimator, seed=seed + 1, categorical_columns=REGRESSION_CATEGORICAL_COLUMNS
+        estimator,
+        seed=seed + 1,
+        categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
+        **(settings or {}),
     )
     x = _select_features(train_df, FEATURE_COLUMNS)
     brier_model.fit(x, train_df["brier"])

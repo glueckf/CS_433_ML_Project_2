@@ -36,8 +36,7 @@ def fit_cost_sensitive_classifier(
     lam: float,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
-    max_depth: int = 2,
-    min_samples_leaf: int = 10,
+    settings: dict | None = None,
 ) -> CostSensitiveModels:
     """Fit a context-only classifier for the action with lowest penalized loss.
 
@@ -47,8 +46,8 @@ def fit_cost_sensitive_classifier(
             create labels.
         estimator: Classifier factory name supported by ``make_classifier``.
         seed: Random seed passed to the classifier factory.
-        max_depth: Maximum decision-tree depth when using that estimator.
-        min_samples_leaf: Minimum leaf size when using a decision tree.
+        settings: Overrides for the model's default settings, such as
+            ``{"max_depth": 4}``. See ``estimators.py``.
 
     Returns:
         A fitted classifier that predicts one optimal action label per
@@ -73,8 +72,7 @@ def fit_cost_sensitive_classifier(
         estimator,
         seed=seed,
         categorical_columns=CONTEXT_CATEGORICAL_COLUMNS,
-        max_depth=max_depth,
-        min_samples_leaf=min_samples_leaf,
+        **(settings or {}),
     )
     classifier.fit(x, labels.reindex(x.index))
     return CostSensitiveModels(classifier, lam, estimator)

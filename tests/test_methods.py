@@ -180,3 +180,13 @@ def test_unknown_estimators_are_rejected(toy_train: pd.DataFrame) -> None:
         fit_outcome_models(toy_train, estimator="not-a-model")
     with pytest.raises(ValueError, match="Unknown classifier"):
         fit_cost_sensitive_classifier(toy_train, lam=0.1, estimator="not-a-model")
+
+
+def test_fit_functions_pass_settings_to_the_model(toy_train: pd.DataFrame) -> None:
+    settings = {"max_depth": 3, "min_samples_leaf": 1}
+    pairwise = fit_pairwise_models(toy_train, settings=settings)
+    best = fit_cost_sensitive_classifier(toy_train, lam=0.1, settings=settings)
+    outcome = fit_outcome_models(toy_train, settings=settings)
+    for pipeline in (pairwise.classifier, best.classifier, outcome.brier):
+        assert pipeline.named_steps["estimator"].max_depth == 3
+        assert pipeline.named_steps["estimator"].min_samples_leaf == 1
