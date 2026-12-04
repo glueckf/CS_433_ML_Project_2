@@ -27,6 +27,11 @@ Why the logs: a few runs cost far more than the rest. On a log scale a
 doubling counts the same everywhere, so these few runs don't dominate a linear
 model like ridge. Tree models are not affected.
 
+Methods A and B score every option separately, so they also need to know
+which option a row is about. ``build_option_features(df)`` gives one row per
+model, question and option: the columns of ``build_features`` plus
+``OPTION_COLUMNS``, a 0/1 column per option and its budgets D and T.
+
 ``build_features`` learns nothing from the data. Each row depends only on its
 own context, so building the features once, before splitting into folds, is
 safe. Anything that does learn from the data, such as scaling, stays in the
@@ -40,7 +45,14 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from mlproject.data import CONTEXT_COLUMNS, MODELS, SOURCES, contexts
+from mlproject.data import (
+    ACTIONS,
+    CONTEXT_COLUMNS,
+    CONTEXT_KEYS,
+    MODELS,
+    SOURCES,
+    contexts,
+)
 
 # Added to every USD cost before taking the log. It is a hundredth of a cent,
 # below the smallest non-zero cost in the data (about $0.0004).
@@ -59,6 +71,11 @@ NEW_FEATURE_COLUMNS = [
     "direct_minus_market",
     "market_implied_direct_brier",
     *(f"log_{column}" for column in LOG_COST_COLUMNS + LOG_TOKEN_COLUMNS),
+]
+OPTION_COLUMNS = [
+    *(f"action_{action}" for action in ACTIONS),
+    "delegation_budget_D",
+    "subagent_tool_budget_T",
 ]
 
 
@@ -97,6 +114,37 @@ def build_features(
     if new_features:
         parts.append(_new_features(ctx))
     return pd.concat(parts, axis=1).astype(float)
+
+
+def build_option_features(
+    df: pd.DataFrame,
+    *,
+    new_features: bool = False,
+    models: Sequence[str] = MODELS,
+    sources: Sequence[str] = SOURCES,
+) -> pd.DataFrame:
+    """Build the inputs of every (context, option) row in ``df``.
+
+    Args:
+        df: The core table, or any subset of its rows.
+        new_features: Also add ``NEW_FEATURE_COLUMNS``.
+        models: Base models that get a ``model_<name>`` column.
+        sources: Question sources that get a ``source_<name>`` column.
+
+    Returns:
+        A float table with one row per row of ``df``, in the same order,
+        indexed by ``(model, question_id, action)``. The columns are those of
+        :func:`build_features` followed by ``OPTION_COLUMNS``.
+    """
+    context = build_features(
+        df, new_features=new_features, models=models, sources=sources
+    )
+    index = pd.MultiIndex.from_frame(df[[*CONTEXT_KEYS, "action"]])
+    # Copy each context's row to every option of that context.
+    rows = context.reindex(index.droplevel("action")).set_axis(index)
+    budgets = df[OPTION_COLUMNS[-2:]].set_axis(index)
+    option = _one_hot(df["action"].set_axis(index), ACTIONS, prefix="action")
+    return pd.concat([rows, option, budgets], axis=1).astype(float)
 
 
 def _new_features(ctx: pd.DataFrame) -> pd.DataFrame:

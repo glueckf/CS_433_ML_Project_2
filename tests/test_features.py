@@ -8,7 +8,9 @@ from mlproject.data import CONTEXT_KEYS, OUTCOME_COLUMNS, SOURCES, load_core
 from mlproject.features import (
     CSV_NUMBER_COLUMNS,
     NEW_FEATURE_COLUMNS,
+    OPTION_COLUMNS,
     build_features,
+    build_option_features,
 )
 
 TOY_MODELS = ("a", "b")
@@ -122,3 +124,31 @@ def test_real_data_features(new_features: bool) -> None:
     x = build_features(core, new_features=new_features)
     assert len(x) == core.groupby(CONTEXT_KEYS).ngroups
     assert np.isfinite(x.to_numpy()).all()
+
+
+@BOTH_VERSIONS
+def test_option_features_add_the_option_to_its_context(
+    toy_core: pd.DataFrame, new_features: bool
+) -> None:
+    """One row per row of the input, in order: context columns, then option."""
+    x = build_option_features(toy_core, new_features=new_features, models=TOY_MODELS)
+    context = toy_features(toy_core, new_features)
+    assert list(x.index) == list(
+        toy_core[[*CONTEXT_KEYS, "action"]].itertuples(index=False, name=None)
+    )
+    assert list(x.columns) == list(context.columns) + OPTION_COLUMNS
+    pd.testing.assert_frame_equal(
+        x[context.columns].droplevel("action"),
+        context.loc[x.index.droplevel("action")],
+    )
+    for column in OUTCOME_COLUMNS:
+        assert column not in x.columns
+
+
+def test_option_columns_describe_the_option(toy_core: pd.DataFrame) -> None:
+    x = build_option_features(toy_core, models=TOY_MODELS)
+    row = x.loc[("a", "q1", "routed_D2_T2")]
+    assert row["action_routed_D2_T2"] == 1
+    assert row["action_direct_D0_T2"] == row["action_routed_D3_T2"] == 0
+    assert row["delegation_budget_D"] == 2
+    assert row["subagent_tool_budget_T"] == 2
