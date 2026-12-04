@@ -241,3 +241,15 @@ def test_pairwise_needs_every_option(toy_train: pd.DataFrame) -> None:
     one_option_missing = toy_train.drop(index=toy_train.index[1])
     with pytest.raises(ValueError, match="every option"):
         predict_pairwise_scores(models, one_option_missing)
+
+
+def test_incremental_scoring_needs_a_direct_row_per_context(
+    toy_core: pd.DataFrame, toy_train: pd.DataFrame
+) -> None:
+    """Before, a context without a direct row got NaN scores and no error."""
+    models = fit_incremental_models(toy_train, estimator="ridge")
+    validation = toy_core[toy_core["split"] == "validation"]
+    no_direct = validation.drop(index=validation.index[0])
+    assert (validation.loc[validation.index[0], "action"]) == "direct_D0_T2"
+    with pytest.raises(ValueError, match="one direct action per context"):
+        predict_incremental_scores(models, no_direct)

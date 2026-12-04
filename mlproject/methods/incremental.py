@@ -120,7 +120,10 @@ def predict_incremental_scores(
     """
     _validate_score_rows(df)
     direct = df[df["action"] == DIRECT_ACTION].copy()
-    if direct.empty or direct.duplicated(CONTEXT_KEYS).any():
+    n_contexts = df[CONTEXT_KEYS].drop_duplicates().shape[0]
+    # Checking only that some direct row exists let a context without one
+    # through, and its scores came out as NaN.
+    if len(direct) != n_contexts or direct.duplicated(CONTEXT_KEYS).any():
         raise ValueError("Scoring rows must contain one direct action per context.")
     if "direct_agent_cost" not in df.columns:
         raise ValueError("Scoring rows must include the known direct_agent_cost.")
