@@ -156,6 +156,38 @@ def frontier(
     return result
 
 
+def best_within_budget(
+    curve: pd.DataFrame, budget: float, choose_on: pd.DataFrame | None = None
+) -> pd.Series:
+    """Pick the point of a curve with the lowest Brier that stays within budget.
+
+    This turns a whole curve into one number for tables. We use the budget of
+    always-D2: "how good does the strategy get if it may spend as much as
+    always routing with D=2?"
+
+    Picking the best point on the same data you report on is a mild form of
+    tuning on it. Pass the training curve as ``choose_on`` to pick the point
+    (the ``lam`` or threshold) on train and report its value on ``curve``.
+
+    Args:
+        curve: One row per setting with ``brier`` and ``cost``, for example
+            the output of :func:`frontier`.
+        budget: Highest allowed mean cost, measured on the curve the point is
+            chosen on.
+        choose_on: Optional curve with the same index on which to choose the
+            point. Defaults to ``curve`` itself.
+
+    Returns:
+        The chosen row of ``curve``, named after its setting. All values are
+        NaN if no point is within budget.
+    """
+    reference = curve if choose_on is None else choose_on
+    affordable = reference[reference["cost"] <= budget]
+    if affordable.empty:
+        return pd.Series(np.nan, index=curve.columns)
+    return curve.loc[affordable["brier"].idxmin()]
+
+
 def bootstrap_draws(
     df: pd.DataFrame,
     policies: dict[str, pd.Series],
