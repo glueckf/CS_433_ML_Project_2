@@ -9,15 +9,12 @@
 * ``common.py``: the input checks and the score table all four share.
 
 Every method has a ``fit_*`` function that trains on the train split and a
-``predict_*`` function that scores other rows. Every ``fit_*`` function takes
-``new_features`` (inputs from ``features.py``), ``estimator`` and ``settings``
-(the model from ``estimators.py``), so no combination needs its own code.
-
-Every ``predict_*`` function returns the same kind of table, so all methods
-plug into the same evaluation. It has one row per ``(model, question_id,
-action)`` with ``predicted_brier`` and ``predicted_agent_cost``
-(``SCORE_COLUMNS``), the shape of ``data/submission_template.csv``.
-``select_actions`` and ``frontier`` in ``evaluation.py`` take it from there.
+``predict_*`` function that scores other rows. Every ``predict_*`` function
+returns the same kind of table, so all methods plug into the same evaluation.
+It has one row per ``(model, question_id, action)`` with ``predicted_brier``
+and ``predicted_agent_cost`` (``SCORE_COLUMNS``), the shape of
+``data/submission_template.csv``. ``select_actions`` and ``frontier`` in
+``evaluation.py`` take it from there.
 
 Methods C and D only rank the options. Their cost column is 0, so pick with
 ``lam=0``. Which scikit-learn model learns each target is decided in
