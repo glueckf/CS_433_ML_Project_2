@@ -10,14 +10,11 @@ from sklearn.pipeline import Pipeline
 from mlproject.config import RANDOM_SEED
 from mlproject.data import ACTIONS, CONTEXT_KEYS
 from mlproject.estimators import make_classifier
+from mlproject.features import build_features
 from mlproject.methods.common import (
-    CONTEXT_CATEGORICAL_COLUMNS,
-    CONTEXT_FEATURE_COLUMNS,
     SCORE_COLUMNS,
-    _context_base_rows,
     _require_complete_actions,
     _require_training_data,
-    _select_features,
     _validate_score_rows,
 )
 
@@ -29,11 +26,14 @@ class CostSensitiveModels:
     classifier: Pipeline
     lam: float
     estimator: str
+    new_features: bool = False
 
 
 def fit_cost_sensitive_classifier(
     train_df: pd.DataFrame,
     lam: float,
+    *,
+    new_features: bool = False,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -42,8 +42,10 @@ def fit_cost_sensitive_classifier(
 
     Args:
         train_df: Complete training outcomes, one row per context-action.
-        lam: Cost penalty in Brier points per ``agent_cost`` unit used to
+        lam: Cost penalty in Brier points per USD of ``agent_cost`` used to
             create labels.
+        new_features: Also give the model ``NEW_FEATURE_COLUMNS``, see
+            ``features.py``.
         estimator: Classifier factory name supported by ``make_classifier``.
         seed: Random seed passed to the classifier factory.
         settings: Overrides for the model's default settings, such as
@@ -61,21 +63,11 @@ def fit_cost_sensitive_classifier(
     )
     losses = (wide["brier"] + lam * wide["agent_cost"]).reindex(columns=ACTIONS)
     labels = losses.idxmin(axis=1)
-    # Keep only context features: the classifier must choose before observing
-    # which action's outcomes would result.
-    context_rows = _context_base_rows(train_df).set_index(CONTEXT_KEYS)
-    x = _select_features(context_rows.reset_index(), CONTEXT_FEATURE_COLUMNS)
-    # Give features and labels the same context index before fitting; the
-    # model still receives only the context feature columns in x.
-    x.index = context_rows.index
-    classifier = make_classifier(
-        estimator,
-        seed=seed,
-        categorical_columns=CONTEXT_CATEGORICAL_COLUMNS,
-        **(settings or {}),
-    )
-    classifier.fit(x, labels.reindex(x.index))
-    return CostSensitiveModels(classifier, lam, estimator)
+    # Only the question's inputs: the classifier chooses before any option ran.
+    x = build_features(train_df, new_features=new_features)
+    classifier = make_classifier(estimator, seed=seed, **(settings or {}))
+    classifier.fit(x, labels.reindex(x.index).to_numpy())
+    return CostSensitiveModels(classifier, lam, estimator, new_features)
 
 
 def predict_cost_sensitive_scores(
@@ -99,16 +91,11 @@ def predict_cost_sensitive_scores(
         probability for that action becomes its ranking score; cost is zero.
     """
     _validate_score_rows(df)
-    context_rows = _context_base_rows(df)
     # The classifier predicts once per distinct context, not once per action.
-    probabilities = models.classifier.predict_proba(
-        _select_features(context_rows, CONTEXT_FEATURE_COLUMNS)
-    )
+    x = build_features(df, new_features=models.new_features)
+    probabilities = models.classifier.predict_proba(x)
     classes = list(models.classifier.named_steps["estimator"].classes_)
-    probability_by_context = {
-        (row["model"], row["question_id"]): probabilities[i]
-        for i, (_, row) in enumerate(context_rows.iterrows())
-    }
+    probability_by_context = dict(zip(x.index, probabilities, strict=True))
     # Map each context's probability vector back onto its candidate action
     # rows, selecting the probability column matching that row's action.
     rows = []

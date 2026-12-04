@@ -12,27 +12,17 @@ from sklearn.pipeline import Pipeline
 from mlproject.config import RANDOM_SEED
 from mlproject.data import ACTIONS, CONTEXT_KEYS
 from mlproject.estimators import make_classifier
+from mlproject.features import OPTION_COLUMNS, build_features, build_option_features
 from mlproject.methods.common import (
-    CONTEXT_CATEGORICAL_COLUMNS,
-    CONTEXT_FEATURE_COLUMNS,
-    SCORE_COLUMNS,
-    _context_base_rows,
+    _assemble_scores,
     _positive_probability,
     _require_complete_actions,
     _require_training_data,
     _validate_score_rows,
 )
 
-PAIR_CATEGORICAL_COLUMNS = [*CONTEXT_CATEGORICAL_COLUMNS, "action_a", "action_b"]
-PAIR_FEATURE_COLUMNS = [
-    *CONTEXT_FEATURE_COLUMNS,
-    "action_a",
-    "action_b",
-    "budget_a",
-    "tools_a",
-    "budget_b",
-    "tools_b",
-]
+# Every unordered pair of options, the cheaper option first.
+PAIRS = list(combinations(ACTIONS, 2))
 
 
 @dataclass
@@ -42,60 +32,49 @@ class PairwiseModels:
     classifier: Pipeline
     lam: float
     estimator: str
+    new_features: bool = False
 
 
-def _pair_rows(df: pd.DataFrame) -> pd.DataFrame:
-    """Build one feature row per context and eligible action pair.
+def _pair_rows(df: pd.DataFrame, new_features: bool) -> pd.DataFrame:
+    """Build one input row per context and pair of options.
 
     Args:
-        df: Context-action rows containing each eligible action at least
-            once, with its budget attributes.
+        df: Context-action rows with every option once per context.
+        new_features: Also add ``NEW_FEATURE_COLUMNS`` to the context part.
 
     Returns:
-        A long table with one row per context and unordered pair of actions,
-        containing context metadata, context features, both action labels,
-        and both actions' budget attributes.
+        A float table indexed by ``(action_a, action_b, model, question_id)``,
+        one block of all contexts per pair in ``PAIRS`` order. The columns are
+        those of ``build_features``, then ``OPTION_COLUMNS`` of the first
+        option with prefix ``a_`` and of the second with prefix ``b_``.
 
     Raises:
-        ValueError: If an eligible action is absent or its budget attributes
-            vary between contexts.
+        ValueError: If a context does not have every option.
     """
-    base = _context_base_rows(df)
-    # These budget attributes describe the action itself, so the pair table
-    # uses one action-to-attributes mapping shared by every context.
-    action_attribute_columns = ["delegation_budget_D", "subagent_tool_budget_T"]
-    attribute_counts = df.groupby("action")[action_attribute_columns].nunique(
-        dropna=False
-    )
-    if attribute_counts.gt(1).any().any():
-        raise ValueError("Action budget attributes must be constant for each action.")
-    attrs = df.drop_duplicates("action").set_index("action")
-    if not set(ACTIONS).issubset(attrs.index):
-        raise ValueError("Pairwise ranking needs all eligible action attributes.")
-    rows = []
-    for action_a, action_b in combinations(ACTIONS, 2):
-        # Each generated table has one row per context for this particular
-        # action pair. Concatenating them yields one row per context-pair.
-        pair = base.copy()
-        pair["action_a"], pair["action_b"] = action_a, action_b
-        pair["budget_a"] = float(attrs.loc[action_a, "delegation_budget_D"])
-        pair["tools_a"] = float(attrs.loc[action_a, "subagent_tool_budget_T"])
-        pair["budget_b"] = float(attrs.loc[action_b, "delegation_budget_D"])
-        pair["tools_b"] = float(attrs.loc[action_b, "subagent_tool_budget_T"])
-        rows.append(pair)
-    # Keep the context keys alongside model features so labels can be looked
-    # up without accidentally passing identifiers to the classifier.
-    metadata_columns = [
-        column for column in CONTEXT_KEYS if column not in PAIR_FEATURE_COLUMNS
+    context = build_features(df, new_features=new_features)
+    options = build_option_features(df)[OPTION_COLUMNS]
+    blocks = [
+        pd.concat(
+            [
+                context,
+                options.xs(a, level="action").reindex(context.index).add_prefix("a_"),
+                options.xs(b, level="action").reindex(context.index).add_prefix("b_"),
+            ],
+            axis=1,
+        )
+        for a, b in PAIRS
     ]
-    return pd.concat(rows, ignore_index=True)[
-        [*metadata_columns, *PAIR_FEATURE_COLUMNS]
-    ]
+    pairs = pd.concat(blocks, keys=PAIRS, names=["action_a", "action_b"])
+    if pairs.isna().any().any():
+        raise ValueError("Pairwise ranking needs every option for every context.")
+    return pairs
 
 
 def fit_pairwise_models(
     train_df: pd.DataFrame,
     lam: float = 0.0,
+    *,
+    new_features: bool = False,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -104,8 +83,10 @@ def fit_pairwise_models(
 
     Args:
         train_df: Complete training outcomes, one row per context-action.
-        lam: Cost penalty in Brier points per ``agent_cost`` unit for forming
-            pair labels.
+        lam: Cost penalty in Brier points per USD of ``agent_cost`` for
+            forming pair labels.
+        new_features: Also give the model ``NEW_FEATURE_COLUMNS``, see
+            ``features.py``.
         estimator: Classifier factory name supported by ``make_classifier``.
         seed: Random seed passed to the classifier factory.
         settings: Overrides for the model's default settings, such as
@@ -117,29 +98,23 @@ def fit_pairwise_models(
     """
     _require_training_data(train_df, "fit_pairwise_models")
     _require_complete_actions(train_df)
-    # Collapse the long action table into one row per context, with one column
-    # per action and outcome; this makes each action's loss directly comparable.
+    # One row per context and one column per action, so losses compare directly.
     wide = train_df.pivot(
         index=CONTEXT_KEYS, columns="action", values=["brier", "agent_cost"]
     )
     losses = wide["brier"] + lam * wide["agent_cost"]
-    # Expand contexts to one row per action pair. Each row keeps context
-    # features and both actions' known attributes, but no observed outcomes.
-    pair_features = _pair_rows(train_df)
-    labels = []
-    for _, row in pair_features.iterrows():
-        context_key = (row["model"], row["question_id"])
-        loss_a = losses.at[context_key, row["action_a"]]
-        loss_b = losses.at[context_key, row["action_b"]]
-        labels.append(int(loss_a <= loss_b))  # ties favor the cheaper first action
-    classifier = make_classifier(
-        estimator,
-        seed=seed,
-        categorical_columns=PAIR_CATEGORICAL_COLUMNS,
-        **(settings or {}),
-    )
-    classifier.fit(pair_features[PAIR_FEATURE_COLUMNS], np.asarray(labels))
-    return PairwiseModels(classifier, lam, estimator)
+    pairs = _pair_rows(train_df, new_features)
+    # Label 1 when the first option is at least as good. Ties go to the first,
+    # which is the cheaper one.
+    labels = np.concatenate(
+        [
+            (losses[a] <= losses[b]).reindex(pairs.loc[(a, b)].index).to_numpy()
+            for a, b in PAIRS
+        ]
+    ).astype(int)
+    classifier = make_classifier(estimator, seed=seed, **(settings or {}))
+    classifier.fit(pairs, labels)
+    return PairwiseModels(classifier, lam, estimator, new_features)
 
 
 def predict_pairwise_scores(models: PairwiseModels, df: pd.DataFrame) -> pd.DataFrame:
@@ -150,8 +125,7 @@ def predict_pairwise_scores(models: PairwiseModels, df: pd.DataFrame) -> pd.Data
 
     Args:
         models: Fitted pairwise model returned by :func:`fit_pairwise_models`.
-        df: Rows to score, including all eligible action attributes per
-            context.
+        df: Rows to score, with every option once per context.
 
     Returns:
         One score row per supplied context-action. The predicted Brier column
@@ -159,31 +133,21 @@ def predict_pairwise_scores(models: PairwiseModels, df: pd.DataFrame) -> pd.Data
         formulation ranks actions directly.
     """
     _validate_score_rows(df)
-    pairs = _pair_rows(df)
-    p_a_wins = _positive_probability(models.classifier, pairs[PAIR_FEATURE_COLUMNS])
-    contexts = _context_base_rows(df)
-    n_contexts = len(contexts)
-    wins = {action: np.zeros(n_contexts) for action in ACTIONS}
-    # Pair rows are concatenated in combinations() order, with all contexts
-    # for each pair. Sum each action's win probability across its opponents.
-    for pair_i, (action_a, action_b) in enumerate(combinations(ACTIONS, 2)):
-        start, stop = pair_i * n_contexts, (pair_i + 1) * n_contexts
-        wins[action_a] += p_a_wins[start:stop]
-        wins[action_b] += 1 - p_a_wins[start:stop]
-    positions = {
-        (row["model"], row["question_id"]): i
-        for i, (_, row) in enumerate(contexts.iterrows())
-    }
-    rows = []
-    for _, row in df[[*CONTEXT_KEYS, "action"]].iterrows():
-        i = positions[(row["model"], row["question_id"])]
-        rows.append(
-            {
-                "model": row["model"],
-                "question_id": row["question_id"],
-                "action": row["action"],
-                "predicted_brier": 1 - wins[row["action"]][i] / (len(ACTIONS) - 1),
-                "predicted_agent_cost": 0.0,
-            }
-        )
-    return pd.DataFrame(rows)[SCORE_COLUMNS]
+    pairs = _pair_rows(df, models.new_features)
+    p_a_wins = pd.Series(
+        _positive_probability(models.classifier, pairs), index=pairs.index
+    )
+    # Sum each option's win probability over its opponents, per context.
+    wins = {action: 0.0 for action in ACTIONS}
+    for a, b in PAIRS:
+        wins[a] = wins[a] + p_a_wins.loc[(a, b)]
+        wins[b] = wins[b] + 1 - p_a_wins.loc[(a, b)]
+    wins_per_row = (
+        pd.DataFrame(wins)
+        .stack()
+        .reindex(pd.MultiIndex.from_frame(df[[*CONTEXT_KEYS, "action"]]))
+        .to_numpy()
+    )
+    return _assemble_scores(
+        df, 1 - wins_per_row / (len(ACTIONS) - 1), np.zeros(len(df))
+    )

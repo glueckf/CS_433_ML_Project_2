@@ -219,3 +219,25 @@ def test_option_methods_can_use_the_new_features(
     )
     assert set(NEW_FEATURE_COLUMNS) <= set(first_model.feature_names_in_)
     _assert_scores(predict(models, toy_train), len(toy_train))
+
+
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_pairwise_models, predict_pairwise_scores),
+        (fit_cost_sensitive_classifier, predict_cost_sensitive_scores),
+    ],
+)
+def test_question_methods_can_use_the_new_features(
+    toy_train: pd.DataFrame, fit, predict
+) -> None:
+    models = fit(toy_train, lam=0.1, new_features=True)
+    assert set(NEW_FEATURE_COLUMNS) <= set(models.classifier.feature_names_in_)
+    _assert_scores(predict(models, toy_train), len(toy_train))
+
+
+def test_pairwise_needs_every_option(toy_train: pd.DataFrame) -> None:
+    models = fit_pairwise_models(toy_train)
+    one_option_missing = toy_train.drop(index=toy_train.index[1])
+    with pytest.raises(ValueError, match="every option"):
+        predict_pairwise_scores(models, one_option_missing)

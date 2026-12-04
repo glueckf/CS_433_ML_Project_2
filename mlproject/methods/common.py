@@ -6,49 +6,24 @@ import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
-from mlproject.data import ACTIONS, CONTEXT_COLUMNS, CONTEXT_KEYS, FEATURE_COLUMNS
+from mlproject.data import ACTIONS, CONTEXT_KEYS, FEATURE_COLUMNS
 
-CONTEXT_FEATURE_COLUMNS = ["model", *CONTEXT_COLUMNS]
-CONTEXT_CATEGORICAL_COLUMNS = ["model", "source"]
 TARGET_COLUMNS = ("brier", "agent_cost")
 SCORE_COLUMNS = [*CONTEXT_KEYS, "action", "predicted_brier", "predicted_agent_cost"]
 
 
-def _select_features(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """Select and validate a requested set of model-input columns.
-
-    Args:
-        df: Source table containing candidate feature columns.
-        columns: Exact ordered list of columns the model expects.
-
-    Returns:
-        A copy containing only ``columns``, in the requested order.
+def _require_inputs(df: pd.DataFrame) -> None:
+    """Check that every column a method may read is there and filled.
 
     Raises:
-        ValueError: If a requested column is missing or contains null values.
+        ValueError: If a column of ``FEATURE_COLUMNS`` is missing or has
+            missing values.
     """
-    missing = set(columns) - set(df.columns)
+    missing = set(FEATURE_COLUMNS) - set(df.columns)
     if missing:
         raise ValueError(f"Missing policy feature columns: {sorted(missing)}")
-    x = df[columns].copy()
-    if x.isna().any().any():
+    if df[FEATURE_COLUMNS].isna().any().any():
         raise ValueError("Policy features contain missing values.")
-    return x
-
-
-def _context_base_rows(df: pd.DataFrame) -> pd.DataFrame:
-    """Keep one context-feature row for each context in the long table.
-
-    Args:
-        df: Context-action rows containing context keys and context features.
-
-    Returns:
-        One row per ``(model, question_id)``, with context keys and model
-        features, in first-seen order.
-    """
-    # Reduce the long context-action table to one feature row per context.
-    columns = list(dict.fromkeys([*CONTEXT_KEYS, *CONTEXT_FEATURE_COLUMNS]))
-    return df[columns].drop_duplicates(CONTEXT_KEYS).reset_index(drop=True)
 
 
 def _require_training_data(df: pd.DataFrame, method: str) -> None:
@@ -69,7 +44,7 @@ def _require_training_data(df: pd.DataFrame, method: str) -> None:
         raise ValueError(f"{method} accepts training rows only.")
     if df[list(TARGET_COLUMNS)].isna().any().any():
         raise ValueError("Training rows must have Brier and agent-cost outcomes.")
-    _select_features(df, FEATURE_COLUMNS)
+    _require_inputs(df)
 
 
 def _require_complete_actions(df: pd.DataFrame) -> None:
@@ -116,7 +91,7 @@ def _validate_score_rows(df: pd.DataFrame) -> None:
         raise ValueError("Scoring data contains an unknown action.")
     if df.duplicated([*CONTEXT_KEYS, "action"]).any():
         raise ValueError("Scoring data has duplicate context-action rows.")
-    _select_features(df, FEATURE_COLUMNS)
+    _require_inputs(df)
 
 
 def _positive_probability(model: Pipeline, x: pd.DataFrame) -> np.ndarray:
