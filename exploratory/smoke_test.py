@@ -42,36 +42,42 @@ def main() -> None:
         raise ValueError("The core dataset must contain train and validation rows.")
 
     # Regression policies use Ridge; classification policies use random forest.
+    # The last number is the lambda to pick with. Pairwise and cost-sensitive
+    # already used LAMBDA for their labels, so they pick with 0.
     policies = {
         "outcome_modeling": (
             fit_outcome_models(train, estimator="ridge"),
             predict_action_scores,
+            LAMBDA,
         ),
         "incremental_modeling": (
             fit_incremental_models(train, estimator="ridge"),
             predict_incremental_scores,
+            LAMBDA,
         ),
         "pairwise_ranking": (
             fit_pairwise_models(train, lam=LAMBDA, estimator="random_forest", seed=42),
             predict_pairwise_scores,
+            0.0,
         ),
         "cost_sensitive_classification": (
             fit_cost_sensitive_classifier(
                 train, lam=LAMBDA, estimator="random_forest", seed=42
             ),
             predict_cost_sensitive_scores,
+            0.0,
         ),
     }
 
     results: list[dict[str, object]] = []
-    for name, (model, predict) in policies.items():
+    for name, (model, predict, pick_lam) in policies.items():
         scores = predict(model, validation)
         expected_rows = len(validation)
         required_scores = ["predicted_brier", "predicted_agent_cost"]
         if len(scores) != expected_rows or scores[required_scores].isna().any().any():
             raise RuntimeError(f"{name} returned missing or incomplete scores.")
 
-        selected = select_actions(scores, lam=LAMBDA)
+        selected = select_actions(scores, lam=pick_lam)
         expected_contexts = (
             validation[["model", "question_id"]].drop_duplicates().shape[0]
         )
