@@ -9,16 +9,13 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 
 from mlproject.config import RANDOM_SEED
-from mlproject.data import FEATURE_COLUMNS
 from mlproject.estimators import make_regressor
+from mlproject.features import build_option_features
 from mlproject.methods.common import (
     _assemble_scores,
     _require_training_data,
-    _select_features,
     _validate_score_rows,
 )
-
-REGRESSION_CATEGORICAL_COLUMNS = ["model", "source", "action", "action_type"]
 
 
 @dataclass
@@ -28,10 +25,13 @@ class OutcomeModels:
     brier: Pipeline
     agent_cost: Pipeline
     estimator: str
+    new_features: bool = False
 
 
 def fit_outcome_models(
     train_df: pd.DataFrame,
+    *,
+    new_features: bool = False,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -41,6 +41,8 @@ def fit_outcome_models(
     Args:
         train_df: Training rows, one per context-action pair, with observed
             Brier and agent-cost outcomes.
+        new_features: Also give the models ``NEW_FEATURE_COLUMNS``, see
+            ``features.py``.
         estimator: Regressor factory name supported by ``make_regressor``.
         seed: Base random seed; each fitted model receives a distinct seed.
         settings: Overrides for the model's default settings, such as
@@ -51,22 +53,12 @@ def fit_outcome_models(
         absolute outcome for every supplied context-action row.
     """
     _require_training_data(train_df, "fit_outcome_models")
-    brier_model = make_regressor(
-        estimator,
-        seed=seed,
-        categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
-        **(settings or {}),
-    )
-    cost_model = make_regressor(
-        estimator,
-        seed=seed + 1,
-        categorical_columns=REGRESSION_CATEGORICAL_COLUMNS,
-        **(settings or {}),
-    )
-    x = _select_features(train_df, FEATURE_COLUMNS)
-    brier_model.fit(x, train_df["brier"])
-    cost_model.fit(x, train_df["agent_cost"])
-    return OutcomeModels(brier_model, cost_model, estimator)
+    brier_model = make_regressor(estimator, seed=seed, **(settings or {}))
+    cost_model = make_regressor(estimator, seed=seed + 1, **(settings or {}))
+    x = build_option_features(train_df, new_features=new_features)
+    brier_model.fit(x, train_df["brier"].to_numpy())
+    cost_model.fit(x, train_df["agent_cost"].to_numpy())
+    return OutcomeModels(brier_model, cost_model, estimator, new_features)
 
 
 def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFrame:
@@ -82,7 +74,7 @@ def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFra
         and agent-cost columns.
     """
     _validate_score_rows(df)
-    x = _select_features(df, FEATURE_COLUMNS)
+    x = build_option_features(df, new_features=models.new_features)
     predicted_brier = np.clip(models.brier.predict(x), 0, 1)
     predicted_cost = np.maximum(models.agent_cost.predict(x), 0)
     return _assemble_scores(df, predicted_brier, predicted_cost)

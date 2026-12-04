@@ -6,6 +6,7 @@ import pytest
 
 from mlproject.data import OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
+from mlproject.features import NEW_FEATURE_COLUMNS
 from mlproject.methods import (
     OutcomeModels,
     fit_cost_sensitive_classifier,
@@ -17,6 +18,16 @@ from mlproject.methods import (
     predict_incremental_scores,
     predict_pairwise_scores,
 )
+
+# build_features() only knows the real model names. Renaming the toy models
+# keeps every number in conftest.py as it is.
+TOY_TO_REAL_MODEL = {"a": "deepseek", "b": "gemini"}
+
+
+@pytest.fixture
+def toy_core(toy_core: pd.DataFrame) -> pd.DataFrame:
+    """The toy table from conftest.py, with real model names."""
+    return toy_core.replace({"model": TOY_TO_REAL_MODEL})
 
 
 class ConstantPredictor:
@@ -190,3 +201,21 @@ def test_fit_functions_pass_settings_to_the_model(toy_train: pd.DataFrame) -> No
     for pipeline in (pairwise.classifier, best.classifier, outcome.brier):
         assert pipeline.named_steps["estimator"].max_depth == 3
         assert pipeline.named_steps["estimator"].min_samples_leaf == 1
+
+
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_outcome_models, predict_action_scores),
+        (fit_incremental_models, predict_incremental_scores),
+    ],
+)
+def test_option_methods_can_use_the_new_features(
+    toy_train: pd.DataFrame, fit, predict
+) -> None:
+    models = fit(toy_train, new_features=True, estimator="ridge")
+    first_model = next(
+        value for value in vars(models).values() if hasattr(value, "predict")
+    )
+    assert set(NEW_FEATURE_COLUMNS) <= set(first_model.feature_names_in_)
+    _assert_scores(predict(models, toy_train), len(toy_train))
