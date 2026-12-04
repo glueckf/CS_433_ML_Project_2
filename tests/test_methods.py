@@ -1,4 +1,4 @@
-"""Tests for policy formulations and their estimator choices."""
+"""Tests for the four learned methods and their estimator choices."""
 
 import numpy as np
 import pandas as pd
@@ -6,7 +6,7 @@ import pytest
 
 from mlproject.data import OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
-from mlproject.policies import (
+from mlproject.methods import (
     OutcomeModels,
     fit_cost_sensitive_classifier,
     fit_incremental_models,

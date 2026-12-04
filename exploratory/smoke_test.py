@@ -24,7 +24,7 @@ def main() -> None:
     """Fit each policy on train data and check its validation scores."""
     from mlproject.data import ACTIONS, load_core, select_split
     from mlproject.evaluation import select_actions
-    from mlproject.policies import (
+    from mlproject.methods import (
         fit_cost_sensitive_classifier,
         fit_incremental_models,
         fit_outcome_models,
