@@ -9,7 +9,9 @@ from mlproject.data import (
     CONTEXT_COLUMNS,
     FEATURE_COLUMNS,
     IDENTIFIER_COLUMNS,
+    MODELS,
     OUTCOME_COLUMNS,
+    SOURCES,
     DataContractError,
     contexts,
     load_core,
@@ -99,6 +101,13 @@ def test_roles_match_data_dictionary() -> None:
     assert roles["pre_routing_context"] == CONTEXT_COLUMNS
     assert roles["known_action_attribute"] == ACTION_ATTRIBUTE_COLUMNS
     assert roles["action_outcome"] == OUTCOME_COLUMNS
+
+
+@requires_data
+def test_models_and_sources_match_data() -> None:
+    core = load_core()
+    assert set(core["model"]) == set(MODELS)
+    assert set(core["source"]) == set(SOURCES)
 
 
 @requires_data
