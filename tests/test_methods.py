@@ -163,15 +163,39 @@ def test_cost_sensitive_classification(toy_train: pd.DataFrame) -> None:
     _assert_scores(scores, len(toy_train))
 
 
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_outcome_models, predict_action_scores),
+        (fit_incremental_models, predict_incremental_scores),
+        (fit_pairwise_models, predict_pairwise_scores),
+        (
+            lambda df: fit_cost_sensitive_classifier(df, lam=0.1),
+            predict_cost_sensitive_scores,
+        ),
+    ],
+)
 def test_predictions_ignore_test_outcomes(
-    toy_train: pd.DataFrame, toy_core: pd.DataFrame
+    toy_train: pd.DataFrame, toy_core: pd.DataFrame, fit, predict
 ) -> None:
-    models = fit_outcome_models(toy_train)
+    """Filling in the outcomes of test rows must not change any method's scores."""
+    models = fit(toy_train)
     test_rows = toy_core[toy_core["split"] == "test"].copy()
-    before = predict_action_scores(models, test_rows)
+    before = predict(models, test_rows)
     test_rows.loc[:, OUTCOME_COLUMNS] = 0.123
-    after = predict_action_scores(models, test_rows)
+    after = predict(models, test_rows)
     pd.testing.assert_frame_equal(before, after)
+
+
+def test_incremental_direct_cost_is_the_known_cost(toy_train: pd.DataFrame) -> None:
+    """The direct run already happened, so B uses its cost instead of a guess."""
+    models = fit_incremental_models(toy_train, estimator="ridge")
+    scores = predict_incremental_scores(models, toy_train)
+    is_direct = (toy_train["action"] == "direct_D0_T2").to_numpy()
+    np.testing.assert_allclose(
+        scores.loc[is_direct, "predicted_agent_cost"],
+        toy_train.loc[is_direct, "direct_agent_cost"],
+    )
 
 
 def test_fitting_refuses_nontraining_rows(toy_core: pd.DataFrame) -> None:
