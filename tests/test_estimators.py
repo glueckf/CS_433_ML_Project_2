@@ -92,6 +92,41 @@ def test_ridge_regressor_fits_and_predicts(sample_features: pd.DataFrame) -> Non
     assert np.isfinite(predictions).all()
 
 
+def test_gradient_boosting_regressor_fits_and_predicts(
+    sample_features: pd.DataFrame,
+) -> None:
+    model = make_regressor(
+        "gradient_boosting",
+        seed=5,
+        categorical_columns=["source"],
+        n_estimators=10,
+        max_depth=1,
+    )
+    target = np.array([0.1, 0.8, 0.2, 0.7, 0.15, 0.9])
+
+    model.fit(sample_features, target)
+    predictions = model.predict(sample_features)
+
+    assert predictions.shape == (len(sample_features),)
+    assert np.isfinite(predictions).all()
+    assert model.named_steps["estimator"].max_depth == 1
+
+
+def test_multi_output_ridge_predicts_two_targets(
+    sample_features: pd.DataFrame,
+) -> None:
+    model = make_regressor("multi_output", categorical_columns=["source"])
+    targets = np.column_stack(
+        ([0.1, 0.8, 0.2, 0.7, 0.15, 0.9], [0.01, 0.04, 0.02, 0.03, 0.015, 0.06])
+    )
+
+    model.fit(sample_features, targets)
+    predictions = model.predict(sample_features)
+
+    assert predictions.shape == (len(sample_features), 2)
+    assert np.isfinite(predictions).all()
+
+
 @pytest.mark.parametrize("name", ["random_forest", "decision_tree"])
 def test_classifier_factories_fit_and_return_probabilities(
     name: str, sample_features: pd.DataFrame
