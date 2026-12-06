@@ -2,10 +2,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mlproject.baselines import fixed_policy, oracle_policy
+from mlproject.baselines import fixed_policy, market_rows, oracle_policy
 from mlproject.data import ACTIONS, DIRECT_ACTION
 from mlproject.evaluation import (
+    best_within_budget,
     bootstrap_draws,
+    bootstrap_metric_draws,
+    chosen_rows,
     evaluate_policy,
     frontier,
     select_actions,
@@ -87,3 +90,50 @@ def test_bootstrap_is_reproducible_and_paired(toy_train: pd.DataFrame) -> None:
     same = first.loc["same", "brier"]
     assert same["diff_low"] == same["diff_high"] == pytest.approx(0.0)
     assert same["ci_low"] <= same["estimate"] <= same["ci_high"]
+
+
+def test_generic_bootstrap_handles_market_and_action_shares(
+    toy_train: pd.DataFrame,
+) -> None:
+    direct_policy = fixed_policy(toy_train, DIRECT_ACTION)
+    direct_rows = chosen_rows(toy_train, direct_policy)
+    direct_rows["cost"] = direct_rows["agent_cost"]
+    direct_rows["share_direct"] = 1.0
+
+    market = market_rows(toy_train)
+    market["cost"] = market["agent_cost"]
+    market["share_direct"] = 0.0
+
+    estimates, draws = bootstrap_metric_draws(
+        {"direct": direct_rows, "market": market},
+        metrics=("brier", "cost", "share_direct"),
+        n_boot=100,
+        seed=17,
+    )
+    summary = summarize_bootstrap(estimates, draws, reference="direct")
+
+    assert estimates.loc["direct", "share_direct"] == 1.0
+    assert estimates.loc["market", "share_direct"] == 0.0
+    assert estimates.loc["market", "brier"] == pytest.approx(0.25)
+    assert (draws["market", "cost"] == 0.0).all()
+    assert summary.loc[("market", "brier"), "diff_low"] > 0.0
+
+
+def test_best_within_budget_picks_lowest_affordable_brier() -> None:
+    curve = pd.DataFrame(
+        {"brier": [0.20, 0.15, 0.10], "cost": [0.01, 0.02, 0.05]}, index=[9, 1, 0]
+    )
+    assert best_within_budget(curve, budget=0.03).name == 1
+    assert best_within_budget(curve, budget=0.001).isna().all()
+
+
+def test_best_within_budget_chooses_on_another_curve() -> None:
+    train = pd.DataFrame({"brier": [0.20, 0.10], "cost": [0.01, 0.02]}, index=[1, 0])
+    validation = pd.DataFrame(
+        {"brier": [0.12, 0.30], "cost": [0.01, 0.04]}, index=[1, 0]
+    )
+    # Chosen on train (lam=0), reported on validation, even though it is worse
+    # there and costs more than the budget.
+    best = best_within_budget(validation, budget=0.03, choose_on=train)
+    assert best.name == 0
+    assert best["brier"] == pytest.approx(0.30)
