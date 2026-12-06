@@ -19,6 +19,7 @@ from collections.abc import Sequence
 
 import pandas as pd
 
+from mlproject.baselines import oracle_policy
 from mlproject.data import ACTIONS, CONTEXT_KEYS, DIRECT_ACTION, contexts, to_wide
 
 # Default bins for the gap between the direct answer and the market,
@@ -67,11 +68,10 @@ def hindsight_best_shares(df: pd.DataFrame, by: str = "model") -> pd.DataFrame:
         sums to 1.
     """
     _require_outcomes(df)
-    # One row per context, one Brier column per action. The columns are in
-    # ACTIONS order, and idxmin returns the first minimum, so ties go to the
-    # cheaper action.
-    brier = to_wide(df, values=("brier",))["brier"]
-    best = brier.idxmin(axis=1).rename("best_action")
+    # The oracle (baselines.py) picks the action with the lowest realized
+    # Brier in each context, ties to the cheaper one. Result: one action per
+    # context, indexed by (model, question_id).
+    best = oracle_policy(df).rename("best_action")
     # ``model`` is part of the context index, other columns like ``source``
     # are ordinary columns. Turning the index into columns handles both.
     groups = contexts(df).reset_index().set_index(CONTEXT_KEYS, drop=False)[by]
@@ -96,16 +96,19 @@ def context_table(df: pd.DataFrame) -> pd.DataFrame:
     """
     _require_outcomes(df)
     table = contexts(df)
-    brier = to_wide(df, values=("brier",))["brier"].reindex(table.index)
+    # One row per context, columns (value, action), in the order of ``table``.
+    wide = to_wide(df, values=("brier", "brier_improvement_vs_direct"))
+    wide = wide.reindex(table.index)
     # y is the same for every action of a context, so take it from any row.
     outcome = df.drop_duplicates(CONTEXT_KEYS).set_index(CONTEXT_KEYS)["y"]
 
-    table["direct_brier"] = brier[DIRECT_ACTION]
+    table["direct_brier"] = wide["brier", DIRECT_ACTION]
     table["market_brier"] = (
         table["external_market_probability"] - outcome.reindex(table.index)
     ) ** 2
+    # The data already has the gain: direct Brier minus this action's Brier.
     for action in ACTIONS[1:]:
-        table[f"gain_{action}"] = brier[DIRECT_ACTION] - brier[action]
+        table[f"gain_{action}"] = wide["brier_improvement_vs_direct", action]
     return table
 
 

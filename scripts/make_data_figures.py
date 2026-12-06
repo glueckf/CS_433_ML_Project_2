@@ -14,7 +14,8 @@ Only train and validation rows are used: test outcomes are withheld.
    the validation dates shaded. Shows whether validation differs from train
    gradually or only on a few dates.
 3. ``data_market_and_disagreement``: (a) market vs. direct Brier per source,
-   (b) mean gain from routing per bin of direct-market disagreement.
+   (b) mean Brier change from routing (routed minus direct) per bin of
+   direct-market disagreement.
 """
 
 from __future__ import annotations
@@ -74,10 +75,14 @@ def set_style() -> None:
 
 
 def save(fig: plt.Figure, name: str) -> None:
-    """Save ``fig`` as PDF and PNG under ``FIGURES_DIR`` and close it."""
+    """Save ``fig`` as PDF and PNG under ``FIGURES_DIR`` and close it.
+
+    The PDF gets no creation date. Otherwise every rerun changes the file, even
+    if the plot is the same, and git shows it as modified. The PNG has no date.
+    """
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    for suffix in ("pdf", "png"):
-        fig.savefig(FIGURES_DIR / f"{name}.{suffix}", dpi=200)
+    fig.savefig(FIGURES_DIR / f"{name}.pdf", dpi=200, metadata={"CreationDate": None})
+    fig.savefig(FIGURES_DIR / f"{name}.png", dpi=200)
     plt.close(fig)
     print(f"Wrote {FIGURES_DIR / name}.pdf/.png")
 
@@ -217,13 +222,13 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
     left.set_title("(a) The market beats the AI on most sources")
     left.legend(frameon=False, loc="upper left")
 
-    # (b) Mean gain of each routed action, per disagreement bin. Gain is
-    # direct Brier minus routed Brier, so bars above zero favour routing.
+    # (b) Brier change per disagreement bin: routed minus direct, i.e. minus
+    # the gain. Lower = better, as in panel (a).
     x = range(len(by_gap))
     for offset, action in zip((-width / 2, width / 2), ACTIONS[1:], strict=True):
         right.bar(
             [i + offset for i in x],
-            by_gap[f"gain_{action}"],
+            -by_gap[f"gain_{action}"],
             width,
             color=ACTION_COLORS[action],
             label=ACTION_LABELS[action],
@@ -234,7 +239,7 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
     bin_labels = [f"{max(b.left, 0):g}–{b.right:g}" for b in by_gap.index]
     right.set_xticks(list(x), bin_labels, fontsize=6.5)  # five labels, narrow panel
     right.set_xlabel("Gap between AI and market, |p_direct − p_market|")
-    right.set_ylabel("Brier gain over direct (> 0 = better)")
+    right.set_ylabel("Brier change vs. direct (lower = better)")
     right.set_title("(b) Routing helps when AI and market disagree")
     right.legend(frameon=False)
 
