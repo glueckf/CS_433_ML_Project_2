@@ -27,7 +27,6 @@ matplotlib.use("Agg")  # write files only, never open a window
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from mlproject.config import FIGURES_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.data_overview import (
     gain_by_disagreement,
@@ -35,56 +34,31 @@ from mlproject.data_overview import (
     market_vs_direct,
     mean_by_action,
 )
+from mlproject.plotting import (
+    ACTION_COLORS,
+    OTHER_COLORS,
+    REFERENCE_COLOR,
+    STYLE,
+    save_figure,
+)
 
-# Widths of a single and a double column in the report template, in inches.
-SINGLE_COLUMN = 3.35
+# Width of a double column in the report template, in inches.
 DOUBLE_COLUMN = 7.0
 
-# One fixed colour per action, used in every figure, so a reader who learns
-# "blue = direct" once can rely on it. Slots 1-3 of a colour-blind-safe palette.
-ACTION_COLORS = dict(zip(ACTIONS, ("#257de0", "#f47230", "#00b894"), strict=True))
+# Colours, style and saving come from plotting.py, shared with every figure.
+# The labels differ on purpose: plotting.py names strategies ("always D=2"),
+# these figures show single actions.
 ACTION_LABELS = dict(
     zip(ACTIONS, ("direct (D=0)", "routed D=2", "routed D=3"), strict=True)
 )
-MARKET_COLOR = "#6b6b6b"  # a neutral grey: the market is a reference, not an action
-# The five base models get the first five categorical slots, in a fixed order.
-MODEL_COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac")
-
-
-def set_style() -> None:
-    """Apply one small, report-sized style to every figure."""
-    plt.rcParams.update(
-        {
-            "font.size": 8,
-            "axes.titlesize": 9,
-            "axes.labelsize": 8,
-            "legend.fontsize": 7,
-            "xtick.labelsize": 7,
-            "ytick.labelsize": 7,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "axes.grid": True,
-            "axes.axisbelow": True,  # grid lines behind bars, not on top
-            "grid.color": "#e5e5e5",
-            "grid.linewidth": 0.6,
-            "lines.linewidth": 1.5,
-            "lines.markersize": 5,
-            "savefig.bbox": "tight",
-        }
-    )
+# The five base models take the first five palette slots, in a fixed order.
+MODEL_COLORS = (*ACTION_COLORS.values(), *OTHER_COLORS[:2])
 
 
 def save(fig: plt.Figure, name: str) -> None:
-    """Save ``fig`` as PDF and PNG under ``FIGURES_DIR`` and close it.
-
-    The PDF gets no creation date. Otherwise every rerun changes the file, even
-    if the plot is the same, and git shows it as modified. The PNG has no date.
-    """
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(FIGURES_DIR / f"{name}.pdf", dpi=200, metadata={"CreationDate": None})
-    fig.savefig(FIGURES_DIR / f"{name}.png", dpi=200)
-    plt.close(fig)
-    print(f"Wrote {FIGURES_DIR / name}.pdf/.png")
+    """Save ``fig`` as PDF and PNG with ``save_figure`` and say where."""
+    path = save_figure(fig, name)
+    print(f"Wrote {path.with_suffix('')}.pdf/.png")
 
 
 def plot_cost_quality_by_model(dev: pd.DataFrame) -> None:
@@ -204,7 +178,7 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
         [i - width / 2 for i in x],
         by_source["market_brier"],
         width,
-        color=MARKET_COLOR,
+        color=REFERENCE_COLOR,
         label="market probability",
         **bar_style,
     )
@@ -251,7 +225,7 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
 
 def main() -> None:
     """Load the development rows and write every figure."""
-    set_style()
+    plt.rcParams.update(STYLE)
     dev = select_split(load_core(), "train", "validation")
 
     plot_cost_quality_by_model(dev)
