@@ -146,8 +146,27 @@ def test_outcome_modeling_with_ridge(toy_train: pd.DataFrame) -> None:
     _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
 
 
+def test_outcome_modeling_with_multi_output_ridge(toy_train: pd.DataFrame) -> None:
+    models = fit_outcome_models(toy_train, estimator="multi_output")
+
+    assert models.brier is models.agent_cost
+    _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
+
+
 def test_incremental_modeling(toy_train: pd.DataFrame) -> None:
     models = fit_incremental_models(toy_train, estimator="ridge")
+    _assert_scores(predict_incremental_scores(models, toy_train), len(toy_train))
+
+
+def test_incremental_modeling_with_gradient_boosting(
+    toy_train: pd.DataFrame,
+) -> None:
+    models = fit_incremental_models(
+        toy_train,
+        estimator="gradient_boosting",
+        settings={"n_estimators": 10, "max_depth": 1},
+    )
+
     _assert_scores(predict_incremental_scores(models, toy_train), len(toy_train))
 
 
