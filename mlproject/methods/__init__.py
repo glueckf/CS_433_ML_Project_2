@@ -44,6 +44,7 @@ from mlproject.methods.outcome import (
 from mlproject.methods.pairwise import (
     PairwiseModels,
     fit_pairwise_models,
+    predict_pair_probabilities,
     predict_pairwise_scores,
 )
 
@@ -60,5 +61,6 @@ __all__ = [
     "predict_action_scores",
     "predict_cost_sensitive_scores",
     "predict_incremental_scores",
+    "predict_pair_probabilities",
     "predict_pairwise_scores",
 ]

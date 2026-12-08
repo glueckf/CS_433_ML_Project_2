@@ -117,6 +117,26 @@ def fit_pairwise_models(
     return PairwiseModels(classifier, lam, estimator, new_features)
 
 
+def predict_pair_probabilities(models: PairwiseModels, df: pd.DataFrame) -> pd.Series:
+    """Predict, for every context and pair, the chance that the first option wins.
+
+    Args:
+        models: Fitted pairwise model returned by :func:`fit_pairwise_models`.
+        df: Rows to score, with every option once per context.
+
+    Returns:
+        One probability per context and pair in ``PAIRS``, indexed by
+        ``(action_a, action_b, model, question_id)``.
+    """
+    _validate_score_rows(df)
+    pairs = _pair_rows(df, models.new_features)
+    return pd.Series(
+        _positive_probability(models.classifier, pairs),
+        index=pairs.index,
+        name="p_first_wins",
+    )
+
+
 def predict_pairwise_scores(models: PairwiseModels, df: pd.DataFrame) -> pd.DataFrame:
     """Aggregate pairwise win probabilities into action ranking scores.
 
@@ -132,11 +152,7 @@ def predict_pairwise_scores(models: PairwiseModels, df: pd.DataFrame) -> pd.Data
         encodes average pairwise rank; predicted cost is zero because this
         formulation ranks actions directly.
     """
-    _validate_score_rows(df)
-    pairs = _pair_rows(df, models.new_features)
-    p_a_wins = pd.Series(
-        _positive_probability(models.classifier, pairs), index=pairs.index
-    )
+    p_a_wins = predict_pair_probabilities(models, df)
     # Sum each option's win probability over its opponents, per context.
     wins = {action: 0.0 for action in ACTIONS}
     for a, b in PAIRS:

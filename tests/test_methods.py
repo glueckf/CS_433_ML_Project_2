@@ -16,6 +16,7 @@ from mlproject.methods import (
     predict_action_scores,
     predict_cost_sensitive_scores,
     predict_incremental_scores,
+    predict_pair_probabilities,
     predict_pairwise_scores,
 )
 
@@ -219,6 +220,24 @@ def test_pairwise_ranking(toy_train: pd.DataFrame) -> None:
     models = fit_pairwise_models(toy_train, lam=0.1, estimator="random_forest")
     scores = predict_pairwise_scores(models, toy_train)
     _assert_scores(scores, len(toy_train))
+
+
+def test_pair_probabilities_add_up_to_the_scores(toy_train: pd.DataFrame) -> None:
+    models = fit_pairwise_models(toy_train, lam=0.1, estimator="decision_tree")
+    p = predict_pair_probabilities(models, toy_train)
+    contexts = toy_train.groupby(["model", "question_id"]).ngroups
+    assert len(p) == 3 * contexts
+    assert p.between(0, 1).all()
+    # The direct answer's score is 1 minus its mean win chance over two pairs.
+    direct, d2, d3 = ACTIONS
+    wins = (p.loc[(direct, d2)] + p.loc[(direct, d3)]) / 2
+    scores = predict_pairwise_scores(models, toy_train)
+    direct_scores = scores[scores["action"] == direct].set_index(
+        ["model", "question_id"]
+    )["predicted_brier"]
+    pd.testing.assert_series_equal(
+        direct_scores.sort_index(), (1 - wins).sort_index(), check_names=False
+    )
 
 
 def test_cost_sensitive_classification(toy_train: pd.DataFrame) -> None:
