@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mlproject.data import OUTCOME_COLUMNS
+from mlproject.data import ACTIONS, DIRECT_ACTION, OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
 from mlproject.features import NEW_FEATURE_COLUMNS
 from mlproject.methods import (
@@ -144,6 +144,21 @@ def test_outcome_modeling_with_random_forest(toy_train: pd.DataFrame) -> None:
 def test_outcome_modeling_with_ridge(toy_train: pd.DataFrame) -> None:
     models = fit_outcome_models(toy_train, estimator="ridge")
     _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
+
+
+def test_outcome_modeling_with_one_model_per_option(toy_train: pd.DataFrame) -> None:
+    models = fit_outcome_models(toy_train, estimator="ridge", per_option=True)
+    assert set(models.brier) == set(models.agent_cost) == set(ACTIONS)
+    scores = predict_action_scores(models, toy_train)
+    _assert_scores(scores, len(toy_train))
+
+    # Each option's rows are scored by the model that only saw that option.
+    direct = toy_train[toy_train["action"] == DIRECT_ACTION]
+    alone = fit_outcome_models(direct, estimator="ridge")
+    np.testing.assert_allclose(
+        scores.loc[direct.index, "predicted_brier"],
+        predict_action_scores(alone, direct)["predicted_brier"],
+    )
 
 
 def test_incremental_modeling(toy_train: pd.DataFrame) -> None:
