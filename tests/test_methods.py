@@ -1,4 +1,4 @@
-"""Tests for policy formulations and their estimator choices."""
+"""Tests for the four learned methods and their estimator choices."""
 
 import numpy as np
 import pandas as pd
@@ -6,7 +6,8 @@ import pytest
 
 from mlproject.data import OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
-from mlproject.policies import (
+from mlproject.features import NEW_FEATURE_COLUMNS
+from mlproject.methods import (
     OutcomeModels,
     fit_cost_sensitive_classifier,
     fit_incremental_models,
@@ -17,6 +18,16 @@ from mlproject.policies import (
     predict_incremental_scores,
     predict_pairwise_scores,
 )
+
+# build_features() only knows the real model names. Renaming the toy models
+# keeps every number in conftest.py as it is.
+TOY_TO_REAL_MODEL = {"a": "deepseek", "b": "gemini"}
+
+
+@pytest.fixture
+def toy_core(toy_core: pd.DataFrame) -> pd.DataFrame:
+    """The toy table from conftest.py, with real model names."""
+    return toy_core.replace({"model": TOY_TO_REAL_MODEL})
 
 
 class ConstantPredictor:
@@ -152,15 +163,39 @@ def test_cost_sensitive_classification(toy_train: pd.DataFrame) -> None:
     _assert_scores(scores, len(toy_train))
 
 
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_outcome_models, predict_action_scores),
+        (fit_incremental_models, predict_incremental_scores),
+        (fit_pairwise_models, predict_pairwise_scores),
+        (
+            lambda df: fit_cost_sensitive_classifier(df, lam=0.1),
+            predict_cost_sensitive_scores,
+        ),
+    ],
+)
 def test_predictions_ignore_test_outcomes(
-    toy_train: pd.DataFrame, toy_core: pd.DataFrame
+    toy_train: pd.DataFrame, toy_core: pd.DataFrame, fit, predict
 ) -> None:
-    models = fit_outcome_models(toy_train)
+    """Filling in the outcomes of test rows must not change any method's scores."""
+    models = fit(toy_train)
     test_rows = toy_core[toy_core["split"] == "test"].copy()
-    before = predict_action_scores(models, test_rows)
+    before = predict(models, test_rows)
     test_rows.loc[:, OUTCOME_COLUMNS] = 0.123
-    after = predict_action_scores(models, test_rows)
+    after = predict(models, test_rows)
     pd.testing.assert_frame_equal(before, after)
+
+
+def test_incremental_direct_cost_is_the_known_cost(toy_train: pd.DataFrame) -> None:
+    """The direct run already happened, so B uses its cost instead of a guess."""
+    models = fit_incremental_models(toy_train, estimator="ridge")
+    scores = predict_incremental_scores(models, toy_train)
+    is_direct = (toy_train["action"] == "direct_D0_T2").to_numpy()
+    np.testing.assert_allclose(
+        scores.loc[is_direct, "predicted_agent_cost"],
+        toy_train.loc[is_direct, "direct_agent_cost"],
+    )
 
 
 def test_fitting_refuses_nontraining_rows(toy_core: pd.DataFrame) -> None:
@@ -180,3 +215,65 @@ def test_unknown_estimators_are_rejected(toy_train: pd.DataFrame) -> None:
         fit_outcome_models(toy_train, estimator="not-a-model")
     with pytest.raises(ValueError, match="Unknown classifier"):
         fit_cost_sensitive_classifier(toy_train, lam=0.1, estimator="not-a-model")
+
+
+def test_fit_functions_pass_settings_to_the_model(toy_train: pd.DataFrame) -> None:
+    settings = {"max_depth": 3, "min_samples_leaf": 1}
+    pairwise = fit_pairwise_models(toy_train, settings=settings)
+    best = fit_cost_sensitive_classifier(toy_train, lam=0.1, settings=settings)
+    outcome = fit_outcome_models(toy_train, settings=settings)
+    for pipeline in (pairwise.classifier, best.classifier, outcome.brier):
+        assert pipeline.named_steps["estimator"].max_depth == 3
+        assert pipeline.named_steps["estimator"].min_samples_leaf == 1
+
+
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_outcome_models, predict_action_scores),
+        (fit_incremental_models, predict_incremental_scores),
+    ],
+)
+def test_option_methods_can_use_the_new_features(
+    toy_train: pd.DataFrame, fit, predict
+) -> None:
+    models = fit(toy_train, new_features=True, estimator="ridge")
+    first_model = next(
+        value for value in vars(models).values() if hasattr(value, "predict")
+    )
+    assert set(NEW_FEATURE_COLUMNS) <= set(first_model.feature_names_in_)
+    _assert_scores(predict(models, toy_train), len(toy_train))
+
+
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_pairwise_models, predict_pairwise_scores),
+        (fit_cost_sensitive_classifier, predict_cost_sensitive_scores),
+    ],
+)
+def test_question_methods_can_use_the_new_features(
+    toy_train: pd.DataFrame, fit, predict
+) -> None:
+    models = fit(toy_train, lam=0.1, new_features=True)
+    assert set(NEW_FEATURE_COLUMNS) <= set(models.classifier.feature_names_in_)
+    _assert_scores(predict(models, toy_train), len(toy_train))
+
+
+def test_pairwise_needs_every_option(toy_train: pd.DataFrame) -> None:
+    models = fit_pairwise_models(toy_train)
+    one_option_missing = toy_train.drop(index=toy_train.index[1])
+    with pytest.raises(ValueError, match="every option"):
+        predict_pairwise_scores(models, one_option_missing)
+
+
+def test_incremental_scoring_needs_a_direct_row_per_context(
+    toy_core: pd.DataFrame, toy_train: pd.DataFrame
+) -> None:
+    """Before, a context without a direct row got NaN scores and no error."""
+    models = fit_incremental_models(toy_train, estimator="ridge")
+    validation = toy_core[toy_core["split"] == "validation"]
+    no_direct = validation.drop(index=validation.index[0])
+    assert (validation.loc[validation.index[0], "action"]) == "direct_D0_T2"
+    with pytest.raises(ValueError, match="one direct action per context"):
+        predict_incremental_scores(models, no_direct)

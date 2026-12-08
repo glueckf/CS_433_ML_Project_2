@@ -12,11 +12,22 @@ $$
 L_{i,a}(\lambda) = b_{i,a} + \lambda c_{i,a}.
 $$
 
-The penalty is measured in Brier points per cost unit used by the dataset.
+The penalty is measured in Brier points per USD, since `agent_cost` is in USD.
 Context features $x_i$ and known action attributes are available when the
 policy makes its choice; outcomes for the action being considered are not.
 
-## 1. Outcome modeling
+Each method has its own file in `mlproject/methods/`. Every `fit_*` function
+takes the same three choices as arguments:
+
+- `new_features`: whether $x_i$ is only the CSV columns (A) or also the
+  columns we built ourselves (A\*). `build_features` in `mlproject/features.py`
+  is the only place that decides this.
+- `estimator`: which model type learns the target, such as `"ridge"` or
+  `"random_forest"`. `mlproject/estimators.py` builds them.
+- `settings`: overrides for that model's defaults, for example
+  `{"max_depth": 4}`. Cross-validation uses this to try model sizes.
+
+## 1. Outcome modeling (`outcome.py`)
 
 Train two regressors on context-action rows: one predicts Brier score and one
 predicts agent cost:
@@ -30,7 +41,7 @@ For a chosen $\lambda$, select the action minimizing
 $\hat b_{i,a}+\lambda\hat c_{i,a}$. This method predicts the two outcomes
 directly, then combines them at decision time.
 
-## 2. Incremental modeling
+## 2. Incremental modeling (`incremental.py`)
 
 Direct execution happens before routing, so its cost $c_{i,0}$ is already
 known. Train a model for direct Brier and two models for the routed changes
@@ -53,7 +64,7 @@ Then select the action with the lowest penalized predicted loss. Learning
 changes relative to the shared direct baseline can focus the routed models on
 the effect of routing.
 
-## 3. Pairwise ranking
+## 3. Pairwise ranking (`pairwise.py`)
 
 For each pair of actions $(a,b)$, create a training label indicating
 whether $a$ has the lower observed penalized loss $L_{i,a}(\lambda)$. Ties
@@ -71,7 +82,7 @@ not calibrated Brier predictions. The pair labels already use the model's
 training $\lambda$, so train a separate pairwise model for each penalty and
 select with $\lambda=0$ on its scores.
 
-## 4. Cost-sensitive classification
+## 4. Cost-sensitive classification (`best_option.py`)
 
 For each context, create one action label from the action with the lowest
 observed penalized loss:

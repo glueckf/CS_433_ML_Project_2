@@ -1,0 +1,116 @@
+"""Method D: predict the best option directly, for one fixed cost penalty."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pandas as pd
+from sklearn.pipeline import Pipeline
+
+from mlproject.config import RANDOM_SEED
+from mlproject.data import ACTIONS, CONTEXT_KEYS
+from mlproject.estimators import make_classifier
+from mlproject.features import build_features
+from mlproject.methods.common import (
+    SCORE_COLUMNS,
+    _require_complete_actions,
+    _require_training_data,
+    _validate_score_rows,
+)
+
+
+@dataclass
+class CostSensitiveModels:
+    """Classifier predicting the best action for one cost penalty."""
+
+    classifier: Pipeline
+    lam: float
+    estimator: str
+    new_features: bool = False
+
+
+def fit_cost_sensitive_classifier(
+    train_df: pd.DataFrame,
+    lam: float,
+    *,
+    new_features: bool = False,
+    estimator: str = "random_forest",
+    seed: int = RANDOM_SEED,
+    settings: dict | None = None,
+) -> CostSensitiveModels:
+    """Fit a context-only classifier for the action with lowest penalized loss.
+
+    Args:
+        train_df: Complete training outcomes, one row per context-action.
+        lam: Cost penalty in Brier points per USD of ``agent_cost`` used to
+            create labels.
+        new_features: Also give the model ``NEW_FEATURE_COLUMNS``, see
+            ``features.py``.
+        estimator: Classifier factory name supported by ``make_classifier``.
+        seed: Random seed passed to the classifier factory.
+        settings: Overrides for the model's default settings, such as
+            ``{"max_depth": 4}``. See ``estimators.py``.
+
+    Returns:
+        A fitted classifier that predicts one optimal action label per
+        context.
+    """
+    _require_training_data(train_df, "fit_cost_sensitive_classifier")
+    _require_complete_actions(train_df)
+    # Pivot to one row per context, then compute one penalized loss per action.
+    wide = train_df.pivot(
+        index=CONTEXT_KEYS, columns="action", values=["brier", "agent_cost"]
+    )
+    losses = (wide["brier"] + lam * wide["agent_cost"]).reindex(columns=ACTIONS)
+    labels = losses.idxmin(axis=1)
+    # Only the question's inputs: the classifier chooses before any option ran.
+    x = build_features(train_df, new_features=new_features)
+    classifier = make_classifier(estimator, seed=seed, **(settings or {}))
+    classifier.fit(x, labels.reindex(x.index).to_numpy())
+    return CostSensitiveModels(classifier, lam, estimator, new_features)
+
+
+def predict_cost_sensitive_scores(
+    models: CostSensitiveModels, df: pd.DataFrame
+) -> pd.DataFrame:
+    """Repeat each predicted action probability across its candidate rows.
+
+    These are ranking surrogates, not calibrated outcome predictions. Use
+    ``select_actions(scores, lam=0)``: the trained classifier already encodes
+    its fixed ``models.lam`` in the action labels. To sweep cost penalties,
+    fit one classifier per penalty rather than passing these scores to
+    ``frontier``.
+
+    Args:
+        models: Fitted classifier returned by
+            :func:`fit_cost_sensitive_classifier`.
+        df: Context-action rows to score.
+
+    Returns:
+        One score row per supplied context-action. The classifier's
+        probability for that action becomes its ranking score; cost is zero.
+    """
+    _validate_score_rows(df)
+    # The classifier predicts once per distinct context, not once per action.
+    x = build_features(df, new_features=models.new_features)
+    probabilities = models.classifier.predict_proba(x)
+    classes = list(models.classifier.named_steps["estimator"].classes_)
+    probability_by_context = dict(zip(x.index, probabilities, strict=True))
+    # Map each context's probability vector back onto its candidate action
+    # rows, selecting the probability column matching that row's action.
+    rows = []
+    for _, row in df[[*CONTEXT_KEYS, "action"]].iterrows():
+        p = probability_by_context[(row["model"], row["question_id"])]
+        action_probability = (
+            p[classes.index(row["action"])] if row["action"] in classes else 0.0
+        )
+        rows.append(
+            {
+                "model": row["model"],
+                "question_id": row["question_id"],
+                "action": row["action"],
+                "predicted_brier": 1 - action_probability,
+                "predicted_agent_cost": 0.0,
+            }
+        )
+    return pd.DataFrame(rows)[SCORE_COLUMNS]

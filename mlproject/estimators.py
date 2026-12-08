@@ -1,10 +1,15 @@
-"""Estimator factories used by the policy-learning formulations.
+"""Estimator factories used by the four methods.
 
-The policy module decides what target to learn. This module decides which
-scikit-learn estimator learns it, with shared preprocessing for mixed features.
+A method decides what target to learn. This module decides which
+scikit-learn model learns it, with shared preprocessing for mixed features.
+
+Every model type has its default settings in ``REGRESSOR_DEFAULTS`` or
+``CLASSIFIER_DEFAULTS``. Callers override single settings by passing them as
+keyword arguments, for example ``make_regressor("ridge", alpha=10.0)``. That
+is how cross-validation tries different model sizes.
 """
 
-from __future__ import annotations  # usefull before python 3.14
+from __future__ import annotations
 
 from collections.abc import Sequence
 from numbers import Integral
@@ -15,6 +20,27 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
+
+REGRESSOR_DEFAULTS = {
+    "random_forest": {"n_estimators": 150, "min_samples_leaf": 5},
+    "ridge": {"alpha": 1.0},
+}
+# Both classifiers weight the options by how rare they are as the best one.
+# Otherwise they mostly predict whichever option is best most often.
+CLASSIFIER_DEFAULTS = {
+    "random_forest": {
+        "n_estimators": 150,
+        "max_depth": None,
+        "min_samples_leaf": 3,
+        "class_weight": "balanced",
+    },
+    # Kept shallow, so the tree stays readable and doesn't overfit.
+    "decision_tree": {
+        "max_depth": 2,
+        "min_samples_leaf": 10,
+        "class_weight": "balanced",
+    },
+}
 
 
 def _preprocessor(
@@ -43,22 +69,45 @@ def _preprocessor(
     )
 
 
+def _settings(defaults: dict[str, dict], kind: str, name: str, overrides: dict):
+    """Return the default settings of model type ``name`` with ``overrides``.
+
+    Raises:
+        ValueError: If ``name`` is unknown, or a tree size setting is not a
+            positive integer. ``max_depth=None`` means no depth limit.
+    """
+    if name not in defaults:
+        raise ValueError(f"Unknown {kind} {name!r}; choose one of {sorted(defaults)}.")
+    settings = {**defaults[name], **overrides}
+    for key in ("max_depth", "min_samples_leaf"):
+        if key not in settings or (key == "max_depth" and settings[key] is None):
+            continue
+        value = settings[key]
+        if not isinstance(value, Integral) or isinstance(value, bool) or value < 1:
+            raise ValueError(
+                "max_depth and min_samples_leaf must be positive integers."
+            )
+    return settings
+
+
 def make_regressor(
     name: str = "random_forest",
     *,
     seed: int = 42,
     categorical_columns: Sequence[str] = (),
-):
+    **settings,
+) -> Pipeline:
     """Build a regression pipeline.
 
-    Supported ``name`` values are ``"random_forest"`` and ``"ridge"``. The
-    returned object can predict one continuous target such as Brier, cost, or
-    an incremental change.
+    The returned pipeline predicts one continuous target such as Brier, cost,
+    or the change from the direct answer.
 
     Args:
         name: ``"random_forest"`` or ``"ridge"``.
         seed: Random seed used by estimators that use randomness.
         categorical_columns: Feature names to one-hot encode before fitting.
+        **settings: Overrides for ``REGRESSOR_DEFAULTS[name]``, passed on to
+            the scikit-learn estimator.
 
     Returns:
         An unfitted scikit-learn pipeline with preprocessing and regressor.
@@ -66,21 +115,13 @@ def make_regressor(
     Raises:
         ValueError: If ``name`` is not a supported regressor.
     """
+    settings = _settings(REGRESSOR_DEFAULTS, "regressor", name, settings)
     if name == "random_forest":
-        estimator = RandomForestRegressor(
-            n_estimators=150,
-            min_samples_leaf=5,
-            random_state=seed,
-            n_jobs=-1,
-        )
+        estimator = RandomForestRegressor(**settings, random_state=seed, n_jobs=-1)
         scale_numeric = False
-    elif name == "ridge":
-        estimator = Ridge(alpha=1.0)
-        scale_numeric = True
     else:
-        raise ValueError(
-            f"Unknown regressor {name!r}; choose 'random_forest' or 'ridge'."
-        )
+        estimator = Ridge(**settings)
+        scale_numeric = True
 
     return Pipeline(
         [
@@ -95,66 +136,29 @@ def make_classifier(
     *,
     seed: int = 42,
     categorical_columns: Sequence[str] = (),
-    max_depth: int = 2,
-    min_samples_leaf: int = 10,
-):
+    **settings,
+) -> Pipeline:
     """Build a classification pipeline for action labels or pairwise wins.
-
-    Supported ``name`` values are ``"random_forest"`` and
-    ``"decision_tree"``. Decision trees are kept shallow by default for
-    interpretability and to limit overfitting.
 
     Args:
         name: ``"random_forest"`` or ``"decision_tree"``.
         seed: Random seed used by estimators that use randomness.
         categorical_columns: Feature names to one-hot encode before fitting.
-        max_depth: Maximum tree depth for either classifier. ``None`` is not
-            accepted; use a positive integer to bound model complexity.
-        min_samples_leaf: Minimum leaf size for either classifier.
+        **settings: Overrides for ``CLASSIFIER_DEFAULTS[name]``, passed on to
+            the scikit-learn estimator.
 
     Returns:
         An unfitted scikit-learn pipeline with preprocessing and classifier.
 
     Raises:
-        ValueError: If the estimator name is unknown or either tree-size
-            parameter is not a positive integer.
+        ValueError: If the estimator name is unknown or a tree size setting
+            is not a positive integer.
     """
-    if (
-        not isinstance(max_depth, Integral)
-        or isinstance(max_depth, bool)
-        or max_depth < 1
-        or not isinstance(min_samples_leaf, Integral)
-        or isinstance(min_samples_leaf, bool)
-        or min_samples_leaf < 1
-    ):
-        raise ValueError("max_depth and min_samples_leaf must be positive integers.")
-
+    settings = _settings(CLASSIFIER_DEFAULTS, "classifier", name, settings)
     if name == "random_forest":
-        # Apply both capacity controls here too, so callers can tune the
-        # random forest with the same arguments used for the decision tree.
-        # Class balancing gives rare optimal-action labels more influence;
-        # this reduces majority-label bias, while changing the objective from
-        # raw training accuracy to class-balanced accuracy.
-        estimator = RandomForestClassifier(
-            n_estimators=150,
-            max_depth=max_depth,
-            min_samples_leaf=min_samples_leaf,
-            class_weight="balanced",
-            random_state=seed,
-            n_jobs=-1,
-        )
-    elif name == "decision_tree":
-        # Use the same class-balanced label objective as the forest above.
-        estimator = DecisionTreeClassifier(
-            max_depth=max_depth,
-            min_samples_leaf=min_samples_leaf,
-            class_weight="balanced",
-            random_state=seed,
-        )
+        estimator = RandomForestClassifier(**settings, random_state=seed, n_jobs=-1)
     else:
-        raise ValueError(
-            f"Unknown classifier {name!r}; choose 'random_forest' or 'decision_tree'."
-        )
+        estimator = DecisionTreeClassifier(**settings, random_state=seed)
 
     return Pipeline(
         [
