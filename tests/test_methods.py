@@ -198,16 +198,23 @@ def test_incremental_direct_cost_is_the_known_cost(toy_train: pd.DataFrame) -> N
     )
 
 
-def test_fitting_refuses_nontraining_rows(toy_core: pd.DataFrame) -> None:
-    non_train = toy_core[toy_core["split"] != "train"]
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_outcome_models(non_train)
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_incremental_models(non_train)
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_pairwise_models(non_train)
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_cost_sensitive_classifier(non_train, lam=0.1)
+def test_fitting_refuses_test_rows(toy_core: pd.DataFrame) -> None:
+    test_rows = toy_core[toy_core["split"] == "test"]
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_outcome_models(test_rows)
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_incremental_models(test_rows)
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_pairwise_models(test_rows)
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_cost_sensitive_classifier(test_rows, lam=0.1)
+
+
+def test_fitting_accepts_validation_rows(toy_core: pd.DataFrame) -> None:
+    """Cross-validation trains on train and validation questions together."""
+    development = toy_core[toy_core["split"] != "test"]
+    models = fit_outcome_models(development, estimator="ridge")
+    _assert_scores(predict_action_scores(models, development), len(development))
 
 
 def test_unknown_estimators_are_rejected(toy_train: pd.DataFrame) -> None:
