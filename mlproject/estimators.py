@@ -115,8 +115,8 @@ def make_regressor(
 ) -> Pipeline:
     """Build a regression pipeline.
 
-    The returned pipeline predicts one continuous target such as Brier, cost,
-    or the change from the direct answer.
+    The returned pipeline predicts one continuous target, or multiple targets
+    when ``name="multi_output"``.
 
     Args:
         name: ``"random_forest"``, ``"gradient_boosting"``, ``"ridge"``, or

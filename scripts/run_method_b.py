@@ -5,21 +5,25 @@ Run from the repository root with::
   python -m scripts.run_method_b
   python -W "ignore::UserWarning:sklearn.utils.parallel" -m scripts.run_method_b
 
-The script selects model settings on five grouped folds of the training
-questions, reports the selected models on the chronological validation split,
-and adds Method B to the shared cost-quality plot. Results are written under
-``results/``; the source dataset remains unchanged.
+The script selects model settings on five grouped folds of all 185 train and
+validation questions, refits the selected models on train, reports them on the
+chronological validation split, and adds Method B to the shared cost-quality
+plot. The validation questions therefore inform model selection as well as the
+reported comparison. Results are written under ``results/``; the source dataset
+remains unchanged.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")  # Save figures without opening a window.
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -28,7 +32,9 @@ from mlproject.baselines import (
     RULE_FEATURE,
     choose_threshold,
     fixed_policy,
+    market_rows,
     oracle_policy,
+    threshold_frontier,
     threshold_router,
 )
 from mlproject.config import RANDOM_SEED
@@ -37,18 +43,21 @@ from mlproject.evaluation import (
     bootstrap_draws,
     chosen_rows,
     evaluate_policy,
+    frontier,
     select_actions,
     summarize_bootstrap,
 )
 from mlproject.methods import fit_incremental_models, predict_incremental_scores
-from mlproject.methods.method_b_incremental_plotting import (
-    plot_fit_vs_cv,
-    plot_method_b_frontier,
+from mlproject.model_selection import find_selected_candidate
+from mlproject.plotting import (
+    ACTION_LABELS,
+    OTHER_COLORS,
+    REFERENCE_COLOR,
+    plot_frontier,
+    save_figure,
 )
-from mlproject.model_selection import (
-    cross_validate_candidates,
-    find_selected_candidate,
-)
+from mlproject.validation import cross_validate as cross_validate_rows
+from mlproject.validation import question_folds
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
@@ -179,13 +188,14 @@ def validation_frontier(
     metrics: pd.DataFrame,
     grid: list[Candidate],
 ) -> tuple[pd.DataFrame, dict[float, pd.Series]]:
-    """Refit CV-selected settings on train and evaluate their policies on validation.
+    """Refit CV-selected settings on train and evaluate policies on validation.
 
-    Validation outcomes are read only by ``evaluate_policy`` after prediction;
-    fitting and action selection use training outcomes and decision-time inputs.
+    Settings have been selected using grouped CV on train and validation
+    questions. The final refit uses train rows; on this final pass, validation
+    outcomes are used to calculate metrics after predictions and actions are fixed.
 
     Args:
-        train: Chronological training rows used to refit each selected model.
+        train: Chronological training rows used to refit selected models.
         validation: Held-out chronological rows used to score the policies.
         metrics: Per-candidate CV results, including the selected flag per lambda.
         grid: Candidate configurations corresponding to the CV results.
@@ -211,8 +221,9 @@ def validation_frontier(
         )
         for lam in LAMBDA_GRID
     }
-    # Reuse validation predictions whenever several lambda values select the
-    # same model settings. This also keeps the policy's target outcomes hidden.
+    # Reuse scores when several lambdas choose the same candidate: lambda only
+    # changes action selection. The selected settings already used validation
+    # questions in CV; this final pass reads their outcomes only for reporting.
     predictions: dict[str, pd.DataFrame] = {}
     rows, policies = [], {}
     for lam, config in selected.items():
@@ -243,43 +254,305 @@ def validation_frontier(
     return pd.DataFrame(rows).set_index("lam"), policies
 
 
+def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
+    """Plot training and held-out loss for the four best candidates per family.
+
+    The figure is a compact overfitting diagnostic; the CV CSV retains the full
+    candidate search.
+    """
+    fit_check = cv_metrics.loc[cv_metrics["lam"] == lam].copy()
+    fit_check["train_loss"] = fit_check["train_brier"] + lam * fit_check["train_cost"]
+    fit_check["cv_loss"] = fit_check["cv_brier"] + lam * fit_check["cv_cost"]
+    fit_figure, fit_axes = plt.subplots(1, 3, figsize=(13.0, 5.0), sharey=True)
+    family_names = {
+        "gradient_boosting": "Gradient Boosting",
+        "random_forest": "Random Forest",
+        "ridge": "Ridge",
+    }
+    family_colors = {
+        "gradient_boosting": OTHER_COLORS[2],
+        "random_forest": OTHER_COLORS[1],
+        "ridge": OTHER_COLORS[0],
+    }
+
+    for fit_ax, estimator in zip(
+        fit_axes, ("gradient_boosting", "random_forest", "ridge"), strict=True
+    ):
+        # Show the four best candidates per family; the CSV keeps every candidate.
+        family = fit_check[fit_check["estimator"] == estimator].nsmallest(4, "cv_loss")
+        family_x = np.arange(len(family))
+        family_labels = []
+        for row in family.itertuples():
+            label = row.candidate
+            if estimator == "gradient_boosting":
+                label = label.removeprefix("gradient boosting ")
+                label = (
+                    label.replace("depth=", "d")
+                    .replace(" leaf=", "\nl")
+                    .replace(" trees=", "\nn")
+                    .replace(" lr=", "\nlr")
+                    .replace(" raw baseline", "\nraw")
+                )
+            elif estimator == "random_forest":
+                label = label.removeprefix("random forest ")
+                label = (
+                    label.replace("leaf=", "l")
+                    .replace(" max_features=", "\nmf=")
+                    .replace(" depth=none", "\nd=∞")
+                    .replace(" depth=", "\nd=")
+                )
+            else:
+                label = label.replace("ridge alpha=", "α=")
+
+            if row.new_features:
+                label += "\n+feat"
+            elif "raw" not in label:
+                label += "\nraw"
+            family_labels.append(label)
+
+        color = family_colors[estimator]
+        fit_ax.plot(
+            family_x,
+            family["train_loss"],
+            marker="o",
+            label="in-fold training",
+            color=color,
+        )
+        fit_ax.plot(
+            family_x,
+            family["cv_loss"],
+            marker="s",
+            linestyle="--",
+            label="pooled out-of-fold CV",
+            color=color,
+        )
+        fit_ax.set_xticks(family_x, family_labels, fontsize=6.5)
+        fit_ax.set_title(family_names[estimator])
+        fit_ax.grid(axis="y", color="#e5e5e5", linewidth=0.6)
+
+    # Use the same truncated scale for lambda 0 and 1 to make them comparable.
+    fit_axes[0].set_ylabel(f"Brier + λ × cost loss (λ={lam:g})")
+    fit_axes[0].set_ylim(0.08, 0.16)
+    fit_axes[0].set_yticks((0.08, 0.10, 0.12, 0.14, 0.16))
+    fit_axes[1].set_xlabel("Four best candidates per family, ranked by CV loss")
+    fit_figure.suptitle(f"Method B: four best candidates per family (λ={lam:g})")
+    fit_figure.legend(
+        *fit_axes[0].get_legend_handles_labels(),
+        loc="lower center",
+        ncols=2,
+        frameon=False,
+    )
+    fit_figure.tight_layout(rect=(0, 0.16, 1, 0.93))
+    return save_figure(fit_figure, f"method_b_fit_vs_cv_lambda_{lam:g}")
+
+
+def plot_method_b_frontier(
+    val_curve: pd.DataFrame,
+    bootstrap: pd.DataFrame,
+    train: pd.DataFrame,
+    validation: pd.DataFrame,
+    threshold: float,
+) -> Path:
+    """Draw Method B's validation frontier and question-bootstrap intervals.
+
+    The oracle curve uses validation outcomes as a hindsight-only reference;
+    it is not a policy that could be deployed.
+    """
+    # Evaluate the simple-rule frontier at training-derived feature quantiles.
+    thresholds = np.r_[
+        -np.inf,
+        np.quantile(
+            train.drop_duplicates(["model", "question_id"])[RULE_FEATURE],
+            np.linspace(0, 1, 41),
+        ),
+        np.inf,
+        threshold,
+    ]
+    simple_curve = threshold_frontier(
+        validation, np.unique(thresholds), RULE_FEATURE, RULE_ACTION
+    )
+    oracle_curve = frontier(
+        validation,
+        validation,
+        np.r_[0.0, np.geomspace(0.1, 100, 40)],
+        brier_col="brier",
+        cost_col="agent_cost",
+    )
+    fixed_points = {
+        ACTION_LABELS[action]: evaluate_policy(
+            validation, fixed_policy(validation, action)
+        )
+        for action in ACTIONS
+    }
+    rule_point = threshold_frontier(
+        validation, [threshold], RULE_FEATURE, RULE_ACTION
+    ).iloc[0]
+    bootstrap_lambdas = sorted(
+        {
+            float(name.removeprefix("method B lambda="))
+            for name, _ in bootstrap.index
+            if str(name).startswith("method B lambda=")
+        }
+    )
+    method_points = {
+        f"Method B, lambda={lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas
+    }
+    ax = plot_frontier(
+        curves={
+            "Method B": val_curve,
+            "simple rule": simple_curve,
+            "oracle (hindsight)": oracle_curve,
+        },
+        points={
+            **fixed_points,
+            **method_points,
+            "simple rule, train setting": rule_point,
+        },
+        references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
+        styles={
+            "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
+            "Method B": {"color": OTHER_COLORS[1]},
+            "simple rule": {"color": OTHER_COLORS[0]},
+            # Outlined markers keep the selected lambda points visible over CI bars.
+            "Method B, lambda=0": {
+                "color": OTHER_COLORS[2],
+                "marker": "*",
+                "markersize": 10,
+                "markeredgecolor": "black",
+                "markeredgewidth": 1.3,
+                "zorder": 5,
+            },
+            "Method B, lambda=1": {
+                "color": OTHER_COLORS[3],
+                "marker": "X",
+                "markersize": 8,
+                "markeredgecolor": "black",
+                "markeredgewidth": 1.3,
+                "zorder": 5,
+            },
+            "simple rule, train setting": {"color": OTHER_COLORS[0], "marker": "*"},
+        },
+    )
+
+    # Draw paired bootstrap uncertainty around the two reported operating points.
+    for lam in bootstrap_lambdas:
+        name = f"method B lambda={lam:g}"
+        interval_brier = bootstrap.loc[(name, "brier")]
+        interval_cost = bootstrap.loc[(name, "cost")]
+        point = val_curve.loc[lam]
+        ax.errorbar(
+            point["cost"],
+            point["brier"],
+            xerr=[
+                [point["cost"] - interval_cost["ci_low"]],
+                [interval_cost["ci_high"] - point["cost"]],
+            ],
+            yerr=[
+                [point["brier"] - interval_brier["ci_low"]],
+                [interval_brier["ci_high"] - point["brier"]],
+            ],
+            color=OTHER_COLORS[2] if lam == 0 else OTHER_COLORS[3],
+            capsize=3,
+            linewidth=1.1,
+            zorder=4,
+            label="_nolegend_",
+        )
+    ax.set_title("Method B on validation, with grouped bootstrap intervals")
+    return save_figure(ax.figure, "frontier_method_b")
+
+
+def regenerate_frontier_from_saved_results() -> Path:
+    """Recreate the validation frontier from saved CSVs without refitting CV."""
+    core = load_core()
+    train = select_split(core, "train")
+    validation = select_split(core, "validation")
+    val_curve = pd.read_csv(
+        RESULTS / "method_b_validation_frontier.csv", index_col="lam"
+    )
+    bootstrap = pd.read_csv(RESULTS / "method_b_bootstrap.csv", index_col=[0, 1])
+    threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
+    return plot_method_b_frontier(val_curve, bootstrap, train, validation, threshold)
+
+
 def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataFrame:
     """Run shared grouped CV using Method B's estimator and candidate settings.
 
     Args:
-        development: Training rows used for candidate selection.
+        development: Train and validation rows used for candidate selection.
         grid: Candidate configurations to evaluate at every lambda.
 
     Returns:
         One row per candidate and lambda, with training and held-out metrics.
     """
+    if development.empty or (
+        "split" in development
+        and not development["split"].isin(["train", "validation"]).all()
+    ):
+        raise ValueError("Method B CV accepts train and validation rows only.")
 
-    def fit_candidate(candidate: Candidate, fold_train: pd.DataFrame, seed: int):
-        """Fit one Method B candidate on the current training fold."""
-        return fit_incremental_models(
-            fold_train,
-            estimator=candidate.estimator,
-            settings=candidate.settings,
-            new_features=candidate.new_features,
-            seed=seed,
+    # Reuse the same question assignments for every candidate so their CV
+    # losses are compared on paired held-out questions.
+    folds = question_folds(development, n_splits=5, seed=RANDOM_SEED)
+    metric_rows = []
+    for candidate_id, candidate in enumerate(grid):
+        # Give each fold a stable seed, reset for every candidate to make the
+        # stochastic estimators comparable across the same fold assignments.
+        fold_seeds = count(RANDOM_SEED)
+
+        def fit_one(
+            fold_train: pd.DataFrame,
+            candidate: Candidate = candidate,
+            fold_seeds=fold_seeds,
+        ):
+            """Fit this candidate using the seed assigned to each fold."""
+            return fit_incremental_models(
+                fold_train,
+                estimator=candidate.estimator,
+                settings=candidate.settings,
+                new_features=candidate.new_features,
+                seed=next(fold_seeds),
+            )
+
+        held_out, in_sample = cross_validate_rows(
+            development, fit_one, predict_incremental_scores, folds
         )
+        # In-sample scores repeat a question for each fold model that trained
+        # on it. Evaluate one fold at a time, then average the training curves.
+        train_curves = []
+        for fold in sorted(in_sample["fold"].unique()):
+            train_scores = in_sample.loc[in_sample["fold"] == fold].drop(columns="fold")
+            train_questions = train_scores["question_id"].unique()
+            fold_train = development[development["question_id"].isin(train_questions)]
+            train_curves.append(frontier(fold_train, train_scores, LAMBDA_GRID))
+        train_curve = pd.concat(train_curves).groupby(level=0).mean()
+        cv_curve = frontier(development, held_out, LAMBDA_GRID)
 
-    return cross_validate_candidates(
-        development,
-        grid,
-        fit_candidate,
-        predict_incremental_scores,
-        LAMBDA_GRID,
-        candidate_name=lambda candidate: candidate.name,
-        candidate_id=lambda candidate: (candidate.name, candidate.new_features),
-        candidate_metadata=lambda candidate: {
-            "estimator": candidate.estimator,
-            "settings": repr(candidate.settings),
-            "new_features": candidate.new_features,
-        },
-        n_splits=5,
-        seed=RANDOM_SEED,
-    )
+        for lam in LAMBDA_GRID:
+            metric_rows.append(
+                {
+                    "estimator": candidate.estimator,
+                    "settings": repr(candidate.settings),
+                    "new_features": candidate.new_features,
+                    "candidate": candidate.name,
+                    "_candidate_id": candidate_id,
+                    "lam": lam,
+                    "train_brier": train_curve.loc[lam, "brier"],
+                    "train_cost": train_curve.loc[lam, "cost"],
+                    "cv_brier": cv_curve.loc[lam, "brier"],
+                    "cv_cost": cv_curve.loc[lam, "cost"],
+                    "cv_loss": cv_curve.loc[lam, "brier"]
+                    + lam * cv_curve.loc[lam, "cost"],
+                }
+            )
+
+    metrics = pd.DataFrame(metric_rows)
+    # Choose the lowest pooled out-of-fold loss independently at each lambda.
+    winners = metrics.loc[
+        metrics.groupby("lam")["cv_loss"].idxmin(), ["lam", "_candidate_id"]
+    ].assign(selected=True)
+    metrics = metrics.merge(winners, how="left", on=["lam", "_candidate_id"])
+    metrics["selected"] = metrics["selected"].fillna(False)
+    return metrics.drop(columns="_candidate_id")
 
 
 def main() -> None:
@@ -287,10 +560,11 @@ def main() -> None:
     core = load_core()
     train = select_split(core, "train")
     validation = select_split(core, "validation")
-    # Keep the final validation outcomes out of candidate selection.
+    # The agreed selection protocol uses all 185 train and validation questions.
+    development = select_split(core, "train", "validation")
     grid = candidates()
 
-    cv_metrics = cross_validate(train, grid)
+    cv_metrics = cross_validate(development, grid)
     val_curve, method_b_policies = validation_frontier(
         train, validation, cv_metrics, grid
     )
@@ -327,6 +601,7 @@ def main() -> None:
         "always D2": ACTIONS[1],
         "always D3": ACTIONS[2],
     }
+    # Pick the strongest fixed action using train outcomes as the reference.
     best_fixed = min(
         fixed_actions,
         key=lambda name: chosen_rows(train, fixed_policy(train, fixed_actions[name]))[
@@ -355,6 +630,7 @@ def main() -> None:
     selected = cv_metrics.loc[
         cv_metrics["selected"] & cv_metrics["lam"].isin(BOOTSTRAP_LAMBDAS)
     ]
+    print("Settings selected by grouped CV on train and validation questions.")
     print("Cross-validation-selected settings at lambda 0 and 1:")
     print(selected[["lam", "candidate", "new_features"]].to_string(index=False))
     print("Validation frontier (parameters chosen by grouped CV):")

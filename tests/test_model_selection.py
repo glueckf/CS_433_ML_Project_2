@@ -2,7 +2,6 @@
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from mlproject.model_selection import grouped_cv_predictions
 from scripts.run_method_b import (
@@ -68,7 +67,6 @@ def test_grouped_cv_predictions_keep_questions_in_one_fold() -> None:
         )
         assert fold.train_scores["was_seen"].all()
         assert not fold.heldout_scores["was_seen"].any()
-    # Relabeling training copies must not alter the source development table.
     pd.testing.assert_frame_equal(rows, original_rows)
 
 
@@ -93,17 +91,17 @@ def test_candidate_grid_includes_refined_settings() -> None:
     )
 
 
-def test_method_b_cross_validation_rejects_validation_rows(
+def test_method_b_cross_validation_uses_train_and_validation_questions(
     toy_train: pd.DataFrame,
 ) -> None:
     development = _development_data(toy_train)
-    validation = development[development["split"] == "validation"].reset_index(
-        drop=True
-    )
     candidate = Candidate("ridge smoke test", "ridge", {"alpha": 1.0}, False)
 
-    with pytest.raises(ValueError, match="training rows only"):
-        cross_validate(validation, [candidate])
+    metrics = cross_validate(development, [candidate])
+
+    assert len(metrics) == len(LAMBDA_GRID)
+    assert metrics["selected"].all()
+    assert metrics[["train_brier", "cv_brier", "cv_loss"]].notna().all().all()
 
 
 def test_method_b_cross_validation_selects_and_scores_a_candidate(
@@ -116,7 +114,7 @@ def test_method_b_cross_validation_selects_and_scores_a_candidate(
     )
     candidate = Candidate("ridge smoke test", "ridge", {"alpha": 1.0}, False)
 
-    metrics = cross_validate(train, [candidate])
+    metrics = cross_validate(development, [candidate])
 
     assert len(metrics) == len(LAMBDA_GRID)
     assert metrics["selected"].all()
