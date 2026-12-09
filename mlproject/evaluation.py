@@ -299,6 +299,68 @@ def bootstrap_metric_draws(
     return pd.DataFrame(estimates).T, pd.DataFrame(draws)
 
 
+def bootstrap_group_means(
+    rows: pd.DataFrame,
+    by: str,
+    metrics: list[str],
+    n_boot: int = 2000,
+    level: float = 0.95,
+    seed: int = RANDOM_SEED,
+) -> pd.DataFrame:
+    """Mean of each metric per group, with a range from the question bootstrap.
+
+    Like :func:`bootstrap_metric_draws`, but for splitting one set of rows into
+    groups (for example bins of a feature) instead of comparing strategies on
+    the same rows. Questions are resampled once for all groups. A resample
+    that happens to draw no question of a group is left out for that group.
+
+    Args:
+        rows: One row per context with ``question_id``, the column ``by`` and
+            the metric columns.
+        by: Column whose values define the groups.
+        metrics: Numeric columns to average.
+        n_boot: Number of bootstrap resamples.
+        level: Confidence level of the ranges.
+        seed: Random seed.
+
+    Returns:
+        One row per group, in the order of ``by`` (category order for a
+        categorical column). Columns are ``n``, then ``<metric>``,
+        ``<metric>_low`` and ``<metric>_high`` for every metric.
+    """
+    questions, question_pos = np.unique(rows["question_id"], return_inverse=True)
+    rng = np.random.default_rng(seed)
+    # weights[b, q] = how often question q is drawn in resample b.
+    weights = rng.multinomial(
+        len(questions), np.full(len(questions), 1 / len(questions)), size=n_boot
+    )
+    alpha = (1 - level) / 2
+    result = {}
+    for group, positions in rows.groupby(by, observed=True).indices.items():
+        part = rows.iloc[positions]
+        pos = question_pos[positions]
+        count = np.bincount(pos, minlength=len(questions))
+        drawn = weights @ count
+        entry = {"n": len(part)}
+        for metric in metrics:
+            total = np.bincount(pos, part[metric], minlength=len(questions))
+            with np.errstate(invalid="ignore"):
+                draws = (weights @ total) / drawn
+            draws = draws[drawn > 0]
+            entry[metric] = part[metric].mean()
+            entry[f"{metric}_low"] = np.quantile(draws, alpha)
+            entry[f"{metric}_high"] = np.quantile(draws, 1 - alpha)
+        result[group] = entry
+    table = pd.DataFrame.from_dict(result, orient="index")
+    if isinstance(rows[by].dtype, pd.CategoricalDtype):
+        order = [c for c in rows[by].cat.categories if c in result]
+    else:
+        order = sorted(result)
+    table = table.reindex(order)
+    table.index.name = by
+    return table
+
+
 def summarize_bootstrap(
     estimates: pd.DataFrame,
     draws: pd.DataFrame,
