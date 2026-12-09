@@ -117,12 +117,12 @@ def choose_threshold(
     return float(min(ranked, key=lambda row: (row[0], row[1], row[2]))[2])
 
 
-def rule_held_out(
+def rule_held_out_policy(
     development: pd.DataFrame,
     feature: str = RULE_FEATURE,
     routed_action: str = RULE_ACTION,
 ) -> pd.Series:
-    """Evaluate the simple rule with a threshold chosen separately per CV fold.
+    """The simple rule's pick for every context, from the fold that left it out.
 
     Args:
         development: Rows with outcomes used for grouped cross-validation.
@@ -130,7 +130,8 @@ def rule_held_out(
         routed_action: Action selected when the signal exceeds the threshold.
 
     Returns:
-        Pooled held-out Brier and cost metrics for the rule.
+        The chosen action per context, with the threshold chosen on the
+        other four folds each time.
     """
     policies = []
     for train_positions, check_positions in question_folds(development):
@@ -138,7 +139,17 @@ def rule_held_out(
         fold_check = development.iloc[check_positions]
         threshold = choose_threshold(fold_train, feature, routed_action)
         policies.append(threshold_router(fold_check, threshold, feature, routed_action))
-    return evaluate_policy(development, pd.concat(policies))
+    return pd.concat(policies)
+
+
+def rule_held_out(
+    development: pd.DataFrame,
+    feature: str = RULE_FEATURE,
+    routed_action: str = RULE_ACTION,
+) -> pd.Series:
+    """Pooled held-out Brier and cost of the simple rule, see `rule_held_out_policy()`."""
+    policy = rule_held_out_policy(development, feature, routed_action)
+    return evaluate_policy(development, policy)
 
 
 def market_rows(df: pd.DataFrame) -> pd.DataFrame:
