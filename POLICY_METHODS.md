@@ -41,6 +41,11 @@ For a chosen $\lambda$, select the action minimizing
 $\hat b_{i,a}+\lambda\hat c_{i,a}$. This method predicts the two outcomes
 directly, then combines them at decision time.
 
+With `per_option=True`, $f_b$ and $f_c$ are one model per option instead of
+one shared model. For ridge this matters. A shared linear model adds the same
+amount to every context's Brier per option, so at $\lambda=0$ it always picks
+the same option.
+
 ## 2. Incremental modeling (`incremental.py`)
 
 Direct execution happens before routing, so its cost $c_{i,0}$ is already

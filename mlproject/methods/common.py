@@ -27,7 +27,10 @@ def _require_inputs(df: pd.DataFrame) -> None:
 
 
 def _require_training_data(df: pd.DataFrame, method: str) -> None:
-    """Check that fitting inputs contain training rows, targets, and features.
+    """Check that fitting inputs contain no test rows, targets, and features.
+
+    Train and validation rows are both allowed. Cross-validation mixes them
+    (#8), and before predicting test we refit on both.
 
     Args:
         df: Candidate fitting rows.
@@ -37,11 +40,11 @@ def _require_training_data(df: pd.DataFrame, method: str) -> None:
         ``None`` when the input is valid.
 
     Raises:
-        ValueError: If rows are not all from the training split, targets are
-            missing, or required policy features are absent or null.
+        ValueError: If a row is from the test split or has no split, targets
+            are missing, or required policy features are absent or null.
     """
-    if "split" not in df or not df["split"].eq("train").all():
-        raise ValueError(f"{method} accepts training rows only.")
+    if "split" not in df or not df["split"].isin(["train", "validation"]).all():
+        raise ValueError(f"{method} accepts train and validation rows only.")
     if df[list(TARGET_COLUMNS)].isna().any().any():
         raise ValueError("Training rows must have Brier and agent-cost outcomes.")
     _require_inputs(df)

@@ -113,6 +113,10 @@ def select_actions(
         A policy indexed by ``(model, question_id)``.
     """
     action_rank = {action: rank for rank, action in enumerate(ACTIONS)}
+    # A fresh index, because .loc below looks rows up by label. Score tables
+    # glued together with pd.concat repeat labels, and then .loc would return
+    # several rows per context.
+    scores = scores.reset_index(drop=True)
     ranked = scores.assign(
         _loss=scores[brier_col] + lam * scores[cost_col],
         _rank=scores["action"].map(action_rank),

@@ -50,6 +50,16 @@ def test_select_actions_breaks_ties_towards_cheaper_action() -> None:
     assert select_actions(scores, lam=0.0).item() == DIRECT_ACTION
 
 
+def test_select_actions_ignores_a_repeated_index(toy_train: pd.DataFrame) -> None:
+    """Before, every repeated index label added extra rows to the policy."""
+    halves = [toy_train.iloc[:6], toy_train.iloc[6:]]
+    glued = pd.concat([half.reset_index(drop=True) for half in halves])
+    assert not glued.index.is_unique
+    policy = select_actions(glued, lam=0.0, brier_col="brier", cost_col="agent_cost")
+    expected = oracle_policy(toy_train, lam=0.0)
+    pd.testing.assert_series_equal(policy, expected)
+
+
 def test_large_penalty_always_chooses_cheapest(toy_train: pd.DataFrame) -> None:
     policy = oracle_policy(toy_train, lam=1e6)
     assert (policy == DIRECT_ACTION).all()
