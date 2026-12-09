@@ -1,4 +1,14 @@
-"""Method A: predict the Brier score and cost of every option."""
+"""Method A: predict the Brier score and cost of every option.
+
+By default one model learns all options together and gets the option as a 0/1
+input. With ``per_option=True`` every option gets its own model instead.
+
+The difference matters for ridge. A shared linear model can only add the same
+amount to every context's Brier per option. So it ranks the options the same
+way for every context, and at ``lam=0`` it always picks the same option. One
+model per option lets the effect of routing depend on the context. Trees can
+learn that from a shared model too.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +19,7 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 
 from mlproject.config import RANDOM_SEED
+from mlproject.data import ACTIONS
 from mlproject.estimators import make_regressor
 from mlproject.features import build_option_features
 from mlproject.methods.common import (
@@ -22,12 +33,12 @@ from mlproject.methods.common import (
 class OutcomeModels:
     """Brier and cost predictors for outcome modeling.
 
-    With ``estimator="multi_output"``, both fields reference the same fitted
-    Ridge pipeline, which predicts the two outcomes in column order.
+    ``brier`` and ``agent_cost`` are one model each, or with ``per_option``
+    one model per option, keyed by action.
     """
 
-    brier: Pipeline
-    agent_cost: Pipeline
+    brier: Pipeline | dict[str, Pipeline]
+    agent_cost: Pipeline | dict[str, Pipeline]
     estimator: str
     new_features: bool = False
 
@@ -39,8 +50,9 @@ def fit_outcome_models(
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
+    per_option: bool = False,
 ) -> OutcomeModels:
-    """Train one regressor for Brier score and one for agent cost.
+    """Train regressors for the Brier score and the agent cost.
 
     Args:
         train_df: Training rows, one per context-action pair, with observed
@@ -51,6 +63,8 @@ def fit_outcome_models(
         seed: Base random seed; each fitted model receives a distinct seed.
         settings: Overrides for the model's default settings, such as
             ``{"max_depth": 4}``. See ``estimators.py``.
+        per_option: Train one Brier and one cost model per option instead of
+            one shared model each. See the module docstring for why.
 
     Returns:
         Fitted Brier and cost pipelines. At scoring time they predict one
@@ -58,19 +72,24 @@ def fit_outcome_models(
     """
     _require_training_data(train_df, "fit_outcome_models")
     x = build_option_features(train_df, new_features=new_features)
-    if estimator == "multi_output":
-        # Fit once on the two outcomes in a stable order. Ridge supports a
-        # target matrix directly, so the shared pipeline can predict both
-        # columns without wrapping it in one estimator per target.
-        joint_model = make_regressor(estimator, seed=seed, **(settings or {}))
-        joint_model.fit(x, train_df[["brier", "agent_cost"]].to_numpy())
-        return OutcomeModels(joint_model, joint_model, estimator, new_features)
 
-    brier_model = make_regressor(estimator, seed=seed, **(settings or {}))
-    cost_model = make_regressor(estimator, seed=seed + 1, **(settings or {}))
-    brier_model.fit(x, train_df["brier"].to_numpy())
-    cost_model.fit(x, train_df["agent_cost"].to_numpy())
-    return OutcomeModels(brier_model, cost_model, estimator, new_features)
+    def fit_pair(rows: np.ndarray, seed: int) -> tuple[Pipeline, Pipeline]:
+        """Fit a Brier and a cost model on the rows marked in ``rows``."""
+        brier = make_regressor(estimator, seed=seed, **(settings or {}))
+        cost = make_regressor(estimator, seed=seed + 1, **(settings or {}))
+        brier.fit(x[rows], train_df["brier"].to_numpy()[rows])
+        cost.fit(x[rows], train_df["agent_cost"].to_numpy()[rows])
+        return brier, cost
+
+    if not per_option:
+        brier, cost = fit_pair(np.ones(len(train_df), dtype=bool), seed)
+        return OutcomeModels(brier, cost, estimator, new_features)
+
+    brier, cost = {}, {}
+    for number, action in enumerate(ACTIONS):
+        rows = (train_df["action"] == action).to_numpy()
+        brier[action], cost[action] = fit_pair(rows, seed + 2 * number)
+    return OutcomeModels(brier, cost, estimator, new_features)
 
 
 def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFrame:
@@ -87,14 +106,21 @@ def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFra
     """
     _validate_score_rows(df)
     x = build_option_features(df, new_features=models.new_features)
-    if models.estimator == "multi_output":
-        # A single predict call returns [Brier, agent_cost] for every row.
-        # Clip each column using the same physical bounds as the separate
-        # outcome models below.
-        predictions = models.brier.predict(x)
-        predicted_brier = np.clip(predictions[:, 0], 0, 1)
-        predicted_cost = np.maximum(predictions[:, 1], 0)
-    else:
-        predicted_brier = np.clip(models.brier.predict(x), 0, 1)
-        predicted_cost = np.maximum(models.agent_cost.predict(x), 0)
+    actions = df["action"].to_numpy()
+    predicted_brier = np.clip(_predict(models.brier, x, actions), 0, 1)
+    predicted_cost = np.maximum(_predict(models.agent_cost, x, actions), 0)
     return _assemble_scores(df, predicted_brier, predicted_cost)
+
+
+def _predict(
+    model: Pipeline | dict[str, Pipeline], x: pd.DataFrame, actions: np.ndarray
+) -> np.ndarray:
+    """Predict with one shared model, or with each row's option model."""
+    if not isinstance(model, dict):
+        return model.predict(x)
+    predictions = np.zeros(len(x))
+    for action, option_model in model.items():
+        rows = actions == action
+        if rows.any():
+            predictions[rows] = option_model.predict(x[rows])
+    return predictions

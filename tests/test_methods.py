@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mlproject.data import OUTCOME_COLUMNS
+from mlproject.data import ACTIONS, DIRECT_ACTION, OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
 from mlproject.features import NEW_FEATURE_COLUMNS
 from mlproject.methods import (
@@ -146,11 +146,19 @@ def test_outcome_modeling_with_ridge(toy_train: pd.DataFrame) -> None:
     _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
 
 
-def test_outcome_modeling_with_multi_output_ridge(toy_train: pd.DataFrame) -> None:
-    models = fit_outcome_models(toy_train, estimator="multi_output")
+def test_outcome_modeling_with_one_model_per_option(toy_train: pd.DataFrame) -> None:
+    models = fit_outcome_models(toy_train, estimator="ridge", per_option=True)
+    assert set(models.brier) == set(models.agent_cost) == set(ACTIONS)
+    scores = predict_action_scores(models, toy_train)
+    _assert_scores(scores, len(toy_train))
 
-    assert models.brier is models.agent_cost
-    _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
+    # Each option's rows are scored by the model that only saw that option.
+    direct = toy_train[toy_train["action"] == DIRECT_ACTION]
+    alone = fit_outcome_models(direct, estimator="ridge")
+    np.testing.assert_allclose(
+        scores.loc[direct.index, "predicted_brier"],
+        predict_action_scores(alone, direct)["predicted_brier"],
+    )
 
 
 def test_incremental_modeling(toy_train: pd.DataFrame) -> None:
@@ -217,16 +225,23 @@ def test_incremental_direct_cost_is_the_known_cost(toy_train: pd.DataFrame) -> N
     )
 
 
-def test_fitting_refuses_nontraining_rows(toy_core: pd.DataFrame) -> None:
-    non_train = toy_core[toy_core["split"] != "train"]
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_outcome_models(non_train)
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_incremental_models(non_train)
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_pairwise_models(non_train)
-    with pytest.raises(ValueError, match="training rows only"):
-        fit_cost_sensitive_classifier(non_train, lam=0.1)
+def test_fitting_refuses_test_rows(toy_core: pd.DataFrame) -> None:
+    test_rows = toy_core[toy_core["split"] == "test"]
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_outcome_models(test_rows)
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_incremental_models(test_rows)
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_pairwise_models(test_rows)
+    with pytest.raises(ValueError, match="validation rows only"):
+        fit_cost_sensitive_classifier(test_rows, lam=0.1)
+
+
+def test_fitting_accepts_validation_rows(toy_core: pd.DataFrame) -> None:
+    """Cross-validation trains on train and validation questions together."""
+    development = toy_core[toy_core["split"] != "test"]
+    models = fit_outcome_models(development, estimator="ridge")
+    _assert_scores(predict_action_scores(models, development), len(development))
 
 
 def test_unknown_estimators_are_rejected(toy_train: pd.DataFrame) -> None:

@@ -8,10 +8,11 @@
 * ``best_option.py``, method D: predict the best option directly.
 * ``common.py``: the input checks and the score table all four share.
 
-Every method has a ``fit_*`` function that trains on the train split and a
-``predict_*`` function that scores other rows. Every ``fit_*`` function takes
-``new_features`` (inputs from ``features.py``), ``estimator`` and ``settings``
-(the model from ``estimators.py``), so no combination needs its own code.
+Every method has a ``fit_*`` function that trains on train or validation rows
+(never test) and a ``predict_*`` function that scores other rows. Every
+``fit_*`` function takes ``new_features`` (inputs from ``features.py``),
+``estimator`` and ``settings`` (the model from ``estimators.py``), so no
+combination needs its own code.
 
 Every ``predict_*`` function returns the same kind of table, so all methods
 plug into the same evaluation. It has one row per ``(model, question_id,
