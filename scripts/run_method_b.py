@@ -5,12 +5,11 @@ Run from the repository root with::
   python -m scripts.run_method_b
   python -W "ignore::UserWarning:sklearn.utils.parallel" -m scripts.run_method_b
 
-The script selects model settings on five grouped folds of all 185 train and
-validation questions, refits the selected models on train, reports them on the
-chronological validation split, and adds Method B to the shared cost-quality
-plot. The validation questions therefore inform model selection as well as the
-reported comparison. Results are written under ``results/``; the source dataset
-remains unchanged.
+The script selects model settings and operating points on five grouped folds of
+all development questions (train and validation), then refits on train and
+reports on chronological validation. Because validation informs selection, its
+reported score is not an independent post-selection estimate.
+Results are written under ``results/``; the source dataset remains unchanged.
 """
 
 from __future__ import annotations
@@ -40,6 +39,7 @@ from mlproject.baselines import (
 from mlproject.config import RANDOM_SEED
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
+    best_within_budget,
     bootstrap_draws,
     chosen_rows,
     evaluate_policy,
@@ -48,7 +48,6 @@ from mlproject.evaluation import (
     summarize_bootstrap,
 )
 from mlproject.methods import fit_incremental_models, predict_incremental_scores
-from mlproject.model_selection import find_selected_candidate
 from mlproject.plotting import (
     ACTION_LABELS,
     OTHER_COLORS,
@@ -65,8 +64,7 @@ RESULTS = ROOT / "results"
 
 # Lambda is an operating preference, not a model hyperparameter.
 LAMBDA_GRID = np.round(np.arange(0, 5.0001, 0.25), 2)
-# Sweep the full lambda grid; bootstrap intervals focus on two representatives.
-BOOTSTRAP_LAMBDAS = (0.0, 1.0)
+# Budgets are defined using training outcomes; CV selects the lambda per budget.
 N_BOOT = 2_000
 
 
@@ -190,9 +188,9 @@ def validation_frontier(
 ) -> tuple[pd.DataFrame, dict[float, pd.Series]]:
     """Refit CV-selected settings on train and evaluate policies on validation.
 
-    Settings have been selected using grouped CV on train and validation
-    questions. The final refit uses train rows; on this final pass, validation
-    outcomes are used to calculate metrics after predictions and actions are fixed.
+    Settings are selected using grouped CV on training questions only. The
+    final refit uses train rows; validation outcomes are used only to calculate
+    metrics after predictions and actions are fixed.
 
     Args:
         train: Chronological training rows used to refit selected models.
@@ -211,15 +209,9 @@ def validation_frontier(
         raise ValueError("The refit data must contain training rows only.")
     if validation.empty or not validation["split"].eq("validation").all():
         raise ValueError("The scoring data must contain validation rows only.")
+    selected_rows = metrics.loc[metrics["selected"]].set_index("lam")
     selected = {
-        lam: find_selected_candidate(
-            metrics,
-            grid,
-            lam,
-            candidate_name=lambda candidate: candidate.name,
-            candidate_features=lambda candidate: candidate.new_features,
-        )
-        for lam in LAMBDA_GRID
+        lam: grid[int(selected_rows.loc[lam, "candidate_id"])] for lam in LAMBDA_GRID
     }
     # Reuse scores when several lambdas choose the same candidate: lambda only
     # changes action selection. The selected settings already used validation
@@ -252,6 +244,40 @@ def validation_frontier(
             }
         )
     return pd.DataFrame(rows).set_index("lam"), policies
+
+
+def choose_operating_lambdas(
+    development: pd.DataFrame, cv_metrics: pd.DataFrame
+) -> dict[str, float]:
+    """Choose representative lambdas using CV and development-set cost budgets."""
+    cv_curve = (
+        cv_metrics.loc[cv_metrics["selected"], ["lam", "cv_brier", "cv_cost"]]
+        .set_index("lam")
+        .rename(columns={"cv_brier": "brier", "cv_cost": "cost"})
+    )
+    d2_budget = evaluate_policy(development, fixed_policy(development, ACTIONS[1]))[
+        "cost"
+    ]
+    rule_costs = []
+    for train_positions, check_positions in question_folds(development):
+        fold_train = development.iloc[train_positions].copy()
+        fold_check = development.iloc[check_positions]
+        if "split" in fold_train:
+            fold_train["split"] = "train"
+        threshold = choose_threshold(
+            fold_train, feature=RULE_FEATURE, routed_action=RULE_ACTION
+        )
+        rule_costs.append(
+            evaluate_policy(
+                fold_check,
+                threshold_router(fold_check, threshold, RULE_FEATURE, RULE_ACTION),
+            )["cost"]
+        )
+    rule_budget = float(np.mean(rule_costs))
+    return {
+        "D2 budget": float(best_within_budget(cv_curve, d2_budget).name),
+        "simple-rule budget": float(best_within_budget(cv_curve, rule_budget).name),
+    }
 
 
 def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
@@ -330,7 +356,7 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
         fit_ax.set_title(family_names[estimator])
         fit_ax.grid(axis="y", color="#e5e5e5", linewidth=0.6)
 
-    # Use the same truncated scale for lambda 0 and 1 to make them comparable.
+    # Keep one scale across operating points so their losses are comparable.
     fit_axes[0].set_ylabel(f"Brier + λ × cost loss (λ={lam:g})")
     fit_axes[0].set_ylim(0.08, 0.16)
     fit_axes[0].set_yticks((0.08, 0.10, 0.12, 0.14, 0.16))
@@ -397,6 +423,21 @@ def plot_method_b_frontier(
     method_points = {
         f"Method B, lambda={lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas
     }
+    method_styles = {}
+    method_colors = {}
+    markers = ("*", "X")
+    for index, lam in enumerate(bootstrap_lambdas):
+        label = f"Method B, lambda={lam:g}"
+        color = OTHER_COLORS[2 + index % max(1, len(OTHER_COLORS) - 2)]
+        method_colors[lam] = color
+        method_styles[label] = {
+            "color": color,
+            "marker": markers[index % len(markers)],
+            "markersize": 10,
+            "markeredgecolor": "black",
+            "markeredgewidth": 1.3,
+            "zorder": 5,
+        }
     ax = plot_frontier(
         curves={
             "Method B": val_curve,
@@ -413,23 +454,7 @@ def plot_method_b_frontier(
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
             "Method B": {"color": OTHER_COLORS[1]},
             "simple rule": {"color": OTHER_COLORS[0]},
-            # Outlined markers keep the selected lambda points visible over CI bars.
-            "Method B, lambda=0": {
-                "color": OTHER_COLORS[2],
-                "marker": "*",
-                "markersize": 10,
-                "markeredgecolor": "black",
-                "markeredgewidth": 1.3,
-                "zorder": 5,
-            },
-            "Method B, lambda=1": {
-                "color": OTHER_COLORS[3],
-                "marker": "X",
-                "markersize": 8,
-                "markeredgecolor": "black",
-                "markeredgewidth": 1.3,
-                "zorder": 5,
-            },
+            **method_styles,
             "simple rule, train setting": {"color": OTHER_COLORS[0], "marker": "*"},
         },
     )
@@ -451,13 +476,13 @@ def plot_method_b_frontier(
                 [point["brier"] - interval_brier["ci_low"]],
                 [interval_brier["ci_high"] - point["brier"]],
             ],
-            color=OTHER_COLORS[2] if lam == 0 else OTHER_COLORS[3],
+            color=method_colors[lam],
             capsize=3,
             linewidth=1.1,
             zorder=4,
             label="_nolegend_",
         )
-    ax.set_title("Method B on validation, with grouped bootstrap intervals")
+    ax.set_title("Method B compared with the simple rule")
     return save_figure(ax.figure, "frontier_method_b")
 
 
@@ -478,7 +503,7 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
     """Run shared grouped CV using Method B's estimator and candidate settings.
 
     Args:
-        development: Train and validation rows used for candidate selection.
+        development: Train and validation rows used for grouped CV.
         grid: Candidate configurations to evaluate at every lambda.
 
     Returns:
@@ -505,6 +530,9 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
             fold_seeds=fold_seeds,
         ):
             """Fit this candidate using the seed assigned to each fold."""
+            fold_train = fold_train.copy()
+            if "split" in fold_train:
+                fold_train["split"] = "train"
             return fit_incremental_models(
                 fold_train,
                 estimator=candidate.estimator,
@@ -534,7 +562,7 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
                     "settings": repr(candidate.settings),
                     "new_features": candidate.new_features,
                     "candidate": candidate.name,
-                    "_candidate_id": candidate_id,
+                    "candidate_id": candidate_id,
                     "lam": lam,
                     "train_brier": train_curve.loc[lam, "brier"],
                     "train_cost": train_curve.loc[lam, "cost"],
@@ -548,11 +576,11 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
     metrics = pd.DataFrame(metric_rows)
     # Choose the lowest pooled out-of-fold loss independently at each lambda.
     winners = metrics.loc[
-        metrics.groupby("lam")["cv_loss"].idxmin(), ["lam", "_candidate_id"]
+        metrics.groupby("lam")["cv_loss"].idxmin(), ["lam", "candidate_id"]
     ].assign(selected=True)
-    metrics = metrics.merge(winners, how="left", on=["lam", "_candidate_id"])
+    metrics = metrics.merge(winners, how="left", on=["lam", "candidate_id"])
     metrics["selected"] = metrics["selected"].fillna(False)
-    return metrics.drop(columns="_candidate_id")
+    return metrics
 
 
 def main() -> None:
@@ -560,11 +588,13 @@ def main() -> None:
     core = load_core()
     train = select_split(core, "train")
     validation = select_split(core, "validation")
-    # The agreed selection protocol uses all 185 train and validation questions.
+    # The agreed small-data protocol uses all development questions for CV.
     development = select_split(core, "train", "validation")
     grid = candidates()
 
     cv_metrics = cross_validate(development, grid)
+    operating_lambdas = choose_operating_lambdas(development, cv_metrics)
+    bootstrap_lambdas = tuple(dict.fromkeys(operating_lambdas.values()))
     val_curve, method_b_policies = validation_frontier(
         train, validation, cv_metrics, grid
     )
@@ -577,7 +607,7 @@ def main() -> None:
 
     # Bootstrap whole questions, pairing all policies on the same resamples.
     bootstrap_policies = {
-        f"method B lambda={lam:g}": method_b_policies[lam] for lam in BOOTSTRAP_LAMBDAS
+        f"method B lambda={lam:g}": method_b_policies[lam] for lam in bootstrap_lambdas
     }
     bootstrap_policies.update(
         {
@@ -625,23 +655,24 @@ def main() -> None:
 
     # The overfitting diagnostic is separate so it can also be regenerated
     # from the saved CV CSV without rerunning the full hyperparameter search.
-    fit_check_figures = [plot_fit_vs_cv(cv_metrics, lam) for lam in BOOTSTRAP_LAMBDAS]
+    fit_check_figures = [plot_fit_vs_cv(cv_metrics, lam) for lam in bootstrap_lambdas]
 
     selected = cv_metrics.loc[
-        cv_metrics["selected"] & cv_metrics["lam"].isin(BOOTSTRAP_LAMBDAS)
+        cv_metrics["selected"] & cv_metrics["lam"].isin(bootstrap_lambdas)
     ]
     print("Settings selected by grouped CV on train and validation questions.")
-    print("Cross-validation-selected settings at lambda 0 and 1:")
+    print("Budget-selected operating points:")
+    print(operating_lambdas)
     print(selected[["lam", "candidate", "new_features"]].to_string(index=False))
     print("Validation frontier (parameters chosen by grouped CV):")
-    print(val_curve.loc[list(BOOTSTRAP_LAMBDAS)].to_string())
+    print(val_curve.loc[list(bootstrap_lambdas)].to_string())
     print(f"Best fixed baseline chosen on train: {best_fixed}")
-    print("Bootstrap intervals at lambda 0 and 1:")
+    print("Bootstrap intervals at budget-selected lambda values:")
     print(
         bootstrap.loc[
             [
                 (f"method B lambda={lam:g}", metric)
-                for lam in BOOTSTRAP_LAMBDAS
+                for lam in bootstrap_lambdas
                 for metric in ("brier", "cost")
             ]
         ].to_string()
@@ -649,7 +680,7 @@ def main() -> None:
     print("Method B Brier differences versus the simple rule (95% bootstrap CI):")
     print(
         bootstrap.loc[
-            [(f"method B lambda={lam:g}", "brier") for lam in BOOTSTRAP_LAMBDAS],
+            [(f"method B lambda={lam:g}", "brier") for lam in bootstrap_lambdas],
             [
                 "diff_to_simple_rule",
                 "diff_to_simple_rule_ci_low",

@@ -64,20 +64,17 @@ from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
 
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
-# The one setting per model type that controls how flexible it is. Ridge gets
-# more flexible as alpha falls; the tree ensembles get more flexible as their
-# minimum leaf size falls.
+# The one setting per model type that controls how flexible it is. Smaller
+# Ridge alpha and tree leaf size, or greater boosting depth, increase capacity.
 SIZE_SETTING = {
     "ridge": "alpha",
     "random_forest": "min_samples_leaf",
-    "gradient_boosting": "min_samples_leaf",
-    "multi_output": "alpha",
+    "gradient_boosting": "max_depth",
 }
 SIZES = {
     "ridge": [0.1, 1, 10, 100, 1_000, 10_000],
     "random_forest": [1, 3, 5, 10, 20, 50, 100],
-    "gradient_boosting": [1, 3, 5, 10, 20],
-    "multi_output": [0.1, 1, 10, 100, 1_000, 10_000],
+    "gradient_boosting": [1, 2, 3],
 }
 VARIANT_COLUMNS = ["estimator", "new_features", "per_option"]
 # Cost penalties in Brier points per USD. At 100 every variant stays direct.
@@ -195,7 +192,8 @@ def plot_fit_check(
             )
             ax.axvline(best["size"], color=REFERENCE_COLOR, linewidth=0.8)
             ax.set_xscale("log")
-            ax.invert_xaxis()
+            if estimator != "gradient_boosting":
+                ax.invert_xaxis()
             layout = "per option" if best["per_option"] else "shared"
             features = "+ new features" if best["new_features"] else "CSV features"
             ax.set_title(f"{estimator.replace('_', ' ')}, {layout}, {features}")

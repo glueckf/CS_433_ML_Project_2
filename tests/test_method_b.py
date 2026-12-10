@@ -1,13 +1,12 @@
-"""Tests for reusable grouped-CV helpers and Method B analysis functions."""
+"""Tests for Method B's candidate search and evaluation."""
 
-import numpy as np
 import pandas as pd
 
-from mlproject.model_selection import grouped_cv_predictions
 from scripts.run_method_b import (
     LAMBDA_GRID,
     Candidate,
     candidates,
+    choose_operating_lambdas,
     cross_validate,
     validation_frontier,
 )
@@ -26,48 +25,6 @@ def _development_data(toy_train: pd.DataFrame) -> pd.DataFrame:
         block["split"] = "train" if question_number < 6 else "validation"
         blocks.append(block)
     return pd.concat(blocks, ignore_index=True)
-
-
-def test_grouped_cv_predictions_keep_questions_in_one_fold() -> None:
-    rows = pd.DataFrame(
-        {
-            "question_id": np.repeat([f"q{i}" for i in range(10)], 2),
-            "split": ["train", "validation"] * 10,
-            "value": np.arange(20, dtype=float),
-        }
-    )
-    original_rows = rows.copy(deep=True)
-    observed_seeds = []
-
-    def fit_model(train_rows: pd.DataFrame, seed: int) -> set[str]:
-        assert train_rows["split"].eq("train").all()
-        observed_seeds.append(seed)
-        return set(train_rows["question_id"])
-
-    def predict(model: set[str], scored_rows: pd.DataFrame) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                "question_id": scored_rows["question_id"].to_numpy(),
-                "was_seen": scored_rows["question_id"].isin(model).to_numpy(),
-            }
-        )
-
-    folds = grouped_cv_predictions(rows, fit_model, predict, seed=10)
-
-    assert len(folds) == 5
-    assert observed_seeds == [10, 11, 12, 13, 14]
-    heldout_questions = pd.concat(
-        [fold.heldout_rows["question_id"] for fold in folds]
-    ).drop_duplicates()
-    assert heldout_questions.nunique() == rows["question_id"].nunique()
-    assert heldout_questions.is_unique
-    for fold in folds:
-        assert set(fold.train_rows["question_id"]).isdisjoint(
-            fold.heldout_rows["question_id"]
-        )
-        assert fold.train_scores["was_seen"].all()
-        assert not fold.heldout_scores["was_seen"].any()
-    pd.testing.assert_frame_equal(rows, original_rows)
 
 
 def test_candidate_grid_includes_refined_settings() -> None:
@@ -98,7 +55,6 @@ def test_method_b_cross_validation_uses_train_and_validation_questions(
     candidate = Candidate("ridge smoke test", "ridge", {"alpha": 1.0}, False)
 
     metrics = cross_validate(development, [candidate])
-
     assert len(metrics) == len(LAMBDA_GRID)
     assert metrics["selected"].all()
     assert metrics[["train_brier", "cv_brier", "cv_loss"]].notna().all().all()
@@ -129,3 +85,7 @@ def test_method_b_cross_validation_selects_and_scores_a_candidate(
     assert curve.index.tolist() == LAMBDA_GRID.tolist()
     assert len(policies) == len(LAMBDA_GRID)
     assert all(policy.index.is_unique for policy in policies.values())
+
+    chosen = choose_operating_lambdas(development, metrics)
+    assert set(chosen) == {"D2 budget", "simple-rule budget"}
+    assert all(lam in LAMBDA_GRID for lam in chosen.values())
