@@ -38,6 +38,41 @@ def question_folds(
     return list(splitter.split(df, groups=df["question_id"]))
 
 
+def subsample_folds(
+    df: pd.DataFrame,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    fraction: float,
+    seed: int = RANDOM_SEED,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Keep a random share of the training questions in every fold.
+
+    The held-out positions stay as they are, so a model trained on less data
+    is still scored on the same questions. Whole questions are kept or
+    dropped, because the contexts of one question share its outcome.
+
+    Args:
+        df: The table the folds index into, with a ``question_id`` column.
+        folds: Row positions, for example from :func:`question_folds`.
+        fraction: Share of each fold's training questions to keep, in (0, 1].
+        seed: Random seed for which questions are kept.
+
+    Returns:
+        Folds in the same format, with fewer training positions.
+    """
+    if not 0 < fraction <= 1:
+        raise ValueError(f"fraction must be in (0, 1], got {fraction}.")
+    rng = np.random.default_rng(seed)
+    question_ids = df["question_id"].to_numpy()
+    subsampled = []
+    for train_positions, check_positions in folds:
+        questions = np.unique(question_ids[train_positions])
+        n_keep = max(1, round(fraction * len(questions)))
+        kept = rng.choice(questions, size=n_keep, replace=False)
+        keep = np.isin(question_ids[train_positions], kept)
+        subsampled.append((train_positions[keep], check_positions))
+    return subsampled
+
+
 def cross_validate(
     df: pd.DataFrame,
     fit: Callable[[pd.DataFrame], Any],
