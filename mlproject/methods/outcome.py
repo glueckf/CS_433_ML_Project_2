@@ -33,8 +33,10 @@ from mlproject.methods.common import (
 class OutcomeModels:
     """Brier and cost predictors for outcome modeling.
 
-    ``brier`` and ``agent_cost`` are one model each, or with ``per_option``
-    one model per option, keyed by action.
+    ``brier`` and ``agent_cost`` are separate models for ordinary estimators.
+    For ``multi_output`` they both reference the same model, which predicts
+    both outcomes. With ``per_option=True``, the model or models are keyed by
+    action.
     """
 
     brier: Pipeline | dict[str, Pipeline]
@@ -67,11 +69,35 @@ def fit_outcome_models(
             one shared model each. See the module docstring for why.
 
     Returns:
-        Fitted Brier and cost pipelines. At scoring time they predict one
-        absolute outcome for every supplied context-action row.
+        Fitted pipelines for Brier and cost, or joint multi-output pipelines.
+        With ``per_option=True``, the returned models are keyed by action.
+        At scoring time they predict the absolute outcomes for every supplied
+        context-action row.
     """
     _require_training_data(train_df, "fit_outcome_models")
     x = build_option_features(train_df, new_features=new_features)
+
+    if estimator == "multi_output":
+        targets = train_df[["brier", "agent_cost"]].to_numpy()
+
+        def fit_joint(rows: np.ndarray, model_seed: int) -> Pipeline:
+            """Fit one model to both outcomes on the selected rows."""
+            model = make_regressor(estimator, seed=model_seed, **(settings or {}))
+            model.fit(x[rows], targets[rows])
+            return model
+
+        if not per_option:
+            rows = np.ones(len(train_df), dtype=bool)
+            model = fit_joint(rows, seed)
+            return OutcomeModels(model, model, estimator, new_features)
+
+        joint_models: dict[str, Pipeline] = {}
+        for number, action in enumerate(ACTIONS):
+            rows = (train_df["action"] == action).to_numpy()
+            joint_models[action] = fit_joint(rows, seed + number)
+        # Both fields reference the same per-action models; each predicts
+        # [Brier, agent_cost] for the rows belonging to that action.
+        return OutcomeModels(joint_models, joint_models, estimator, new_features)
 
     def fit_pair(rows: np.ndarray, seed: int) -> tuple[Pipeline, Pipeline]:
         """Fit a Brier and a cost model on the rows marked in ``rows``."""
@@ -107,8 +133,13 @@ def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFra
     _validate_score_rows(df)
     x = build_option_features(df, new_features=models.new_features)
     actions = df["action"].to_numpy()
-    predicted_brier = np.clip(_predict(models.brier, x, actions), 0, 1)
-    predicted_cost = np.maximum(_predict(models.agent_cost, x, actions), 0)
+    if models.estimator == "multi_output":
+        predictions = _predict_multi_output(models.brier, x, actions)
+        predicted_brier = np.clip(predictions[:, 0], 0, 1)
+        predicted_cost = np.maximum(predictions[:, 1], 0)
+    else:
+        predicted_brier = np.clip(_predict(models.brier, x, actions), 0, 1)
+        predicted_cost = np.maximum(_predict(models.agent_cost, x, actions), 0)
     return _assemble_scores(df, predicted_brier, predicted_cost)
 
 
@@ -119,6 +150,21 @@ def _predict(
     if not isinstance(model, dict):
         return model.predict(x)
     predictions = np.zeros(len(x))
+    for action, option_model in model.items():
+        rows = actions == action
+        if rows.any():
+            predictions[rows] = option_model.predict(x[rows])
+    return predictions
+
+
+def _predict_multi_output(
+    model: Pipeline | dict[str, Pipeline], x: pd.DataFrame, actions: np.ndarray
+) -> np.ndarray:
+    """Predict both outcomes with one shared model or one model per action."""
+    if not isinstance(model, dict):
+        return model.predict(x)
+
+    predictions = np.zeros((len(x), 2))
     for action, option_model in model.items():
         rows = actions == action
         if rows.any():

@@ -21,6 +21,7 @@ import pandas as pd
 from mlproject.config import RANDOM_SEED
 from mlproject.data import ACTIONS, DIRECT_ACTION, context_index, contexts
 from mlproject.evaluation import chosen_rows, evaluate_policy, select_actions
+from mlproject.validation import question_folds
 
 # The simple rule: escalate to D=3 when the direct answer is far from the
 # market. Every threshold function below uses these as its defaults, so the
@@ -114,6 +115,30 @@ def choose_threshold(
         rows = chosen_rows(train, policy)
         ranked.append((rows["brier"].mean(), rows["agent_cost"].mean(), threshold))
     return float(min(ranked, key=lambda row: (row[0], row[1], row[2]))[2])
+
+
+def rule_held_out(
+    development: pd.DataFrame,
+    feature: str = RULE_FEATURE,
+    routed_action: str = RULE_ACTION,
+) -> pd.Series:
+    """Evaluate the simple rule with a threshold chosen separately per CV fold.
+
+    Args:
+        development: Rows with outcomes used for grouped cross-validation.
+        feature: Pre-routing signal used by the threshold rule.
+        routed_action: Action selected when the signal exceeds the threshold.
+
+    Returns:
+        Pooled held-out Brier and cost metrics for the rule.
+    """
+    policies = []
+    for train_positions, check_positions in question_folds(development):
+        fold_train = development.iloc[train_positions]
+        fold_check = development.iloc[check_positions]
+        threshold = choose_threshold(fold_train, feature, routed_action)
+        policies.append(threshold_router(fold_check, threshold, feature, routed_action))
+    return evaluate_policy(development, pd.concat(policies))
 
 
 def market_rows(df: pd.DataFrame) -> pd.DataFrame:

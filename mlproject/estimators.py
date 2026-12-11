@@ -15,7 +15,11 @@ from collections.abc import Sequence
 from numbers import Integral
 
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.ensemble import (
+    GradientBoostingRegressor,
+    RandomForestClassifier,
+    RandomForestRegressor,
+)
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -23,7 +27,19 @@ from sklearn.tree import DecisionTreeClassifier
 
 REGRESSOR_DEFAULTS = {
     "random_forest": {"n_estimators": 150, "min_samples_leaf": 5},
+    # Shallow trees and a conservative learning rate keep boosting useful on
+    # this project's small number of independent question contexts.
+    "gradient_boosting": {
+        "n_estimators": 100,
+        "learning_rate": 0.05,
+        "max_depth": 2,
+        "min_samples_leaf": 5,
+    },
     "ridge": {"alpha": 1.0},
+    # Ridge natively accepts multiple target columns. Method A can therefore
+    # fit one pipeline for Brier and cost; Ridge still estimates one coefficient
+    # set per output rather than learning a dependency between the outputs.
+    "multi_output": {"alpha": 1.0},
 }
 # Both classifiers weight the options by how rare they are as the best one.
 # Otherwise they mostly predict whichever option is best most often.
@@ -99,11 +115,13 @@ def make_regressor(
 ) -> Pipeline:
     """Build a regression pipeline.
 
-    The returned pipeline predicts one continuous target such as Brier, cost,
-    or the change from the direct answer.
+    The returned pipeline predicts one continuous target, or multiple targets
+    when ``name="multi_output"``.
 
     Args:
-        name: ``"random_forest"`` or ``"ridge"``.
+        name: ``"random_forest"``, ``"gradient_boosting"``, ``"ridge"``, or
+            ``"multi_output"``. The multi-output option is a Ridge model that
+            can be fitted with a two-column target matrix.
         seed: Random seed used by estimators that use randomness.
         categorical_columns: Feature names to one-hot encode before fitting.
         **settings: Overrides for ``REGRESSOR_DEFAULTS[name]``, passed on to
@@ -119,7 +137,12 @@ def make_regressor(
     if name == "random_forest":
         estimator = RandomForestRegressor(**settings, random_state=seed, n_jobs=-1)
         scale_numeric = False
+    elif name == "gradient_boosting":
+        estimator = GradientBoostingRegressor(**settings, random_state=seed)
+        scale_numeric = False
     else:
+        # Ridge handles one target as usual and also supports multiple target
+        # columns in a single fit, which is used by the outcome method.
         estimator = Ridge(**settings)
         scale_numeric = True
 
@@ -166,7 +189,3 @@ def make_classifier(
             ("estimator", estimator),
         ]
     )
-
-
-# TODO: Add a gradient-boosted estimator
-# TODO: Add a low-capacity multi-output estimator

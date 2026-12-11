@@ -37,6 +37,7 @@ from mlproject.baselines import (
     choose_threshold,
     fixed_policy,
     market_rows,
+    rule_held_out,
     threshold_frontier,
     threshold_router,
 )
@@ -64,12 +65,17 @@ from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
 
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
-# The one setting per model type that controls how flexible it is. Ridge gets
-# more flexible as alpha falls, the forest as min_samples_leaf falls.
-SIZE_SETTING = {"ridge": "alpha", "random_forest": "min_samples_leaf"}
+# The one setting per model type that controls how flexible it is. Smaller
+# Ridge alpha and tree leaf size, or greater boosting depth, increase capacity.
+SIZE_SETTING = {
+    "ridge": "alpha",
+    "random_forest": "min_samples_leaf",
+    "gradient_boosting": "max_depth",
+}
 SIZES = {
     "ridge": [0.1, 1, 10, 100, 1_000, 10_000],
     "random_forest": [1, 3, 5, 10, 20, 50, 100],
+    "gradient_boosting": [1, 2, 3],
 }
 VARIANT_COLUMNS = ["estimator", "new_features", "per_option"]
 # Cost penalties in Brier points per USD. At 100 every variant stays direct.
@@ -146,10 +152,18 @@ def plot_fit_check(
     The x-axis runs from simple (left) to flexible (right).
     """
     with plt.rc_context(STYLE):
+        ncols = 2
+        nrows = (len(SIZES) + ncols - 1) // ncols
         fig, axes = plt.subplots(
-            1, 2, figsize=(SINGLE_COLUMN * 2, 2.4), sharey=True, layout="constrained"
+            nrows,
+            ncols,
+            figsize=(SINGLE_COLUMN * ncols, 2.4 * nrows),
+            sharey=True,
+            layout="constrained",
         )
-        for ax, estimator in zip(axes, SIZES, strict=True):
+        axes = np.asarray(axes).reshape(-1)
+        for index, estimator in enumerate(SIZES):
+            ax = axes[index]
             best = chosen[chosen["estimator"] == estimator]
             best = best.loc[best["held_out_error"].idxmin()]
             same = (table[VARIANT_COLUMNS] == best[VARIANT_COLUMNS]).all(axis=1)
@@ -179,12 +193,17 @@ def plot_fit_check(
             )
             ax.axvline(best["size"], color=REFERENCE_COLOR, linewidth=0.8)
             ax.set_xscale("log")
-            ax.invert_xaxis()
+            if estimator != "gradient_boosting":
+                ax.invert_xaxis()
             layout = "per option" if best["per_option"] else "shared"
             features = "+ new features" if best["new_features"] else "CSV features"
             ax.set_title(f"{estimator.replace('_', ' ')}, {layout}, {features}")
             ax.set_xlabel(f"{SIZE_SETTING[estimator]} (right = more flexible)")
-        axes[0].set_ylabel("MSE of predicted Brier")
+        for ax in axes[len(SIZES) :]:
+            ax.set_visible(False)
+        for ax in axes[::ncols]:
+            if ax.get_visible():
+                ax.set_ylabel("MSE of predicted Brier")
         axes[0].legend(frameon=False)
     return fig
 
@@ -196,9 +215,13 @@ def variant_name(variant: pd.Series) -> str:
 
 
 def size_of(variant: pd.Series) -> float | int:
-    """The model size, as an integer for the forest's leaf size."""
+    """Return integer leaf sizes and floating-point Ridge regularization."""
     size = variant["size"]
-    return int(size) if variant["estimator"] == "random_forest" else float(size)
+    return (
+        int(size)
+        if variant["estimator"] in {"random_forest", "gradient_boosting"}
+        else float(size)
+    )
 
 
 def fit_variant(variant: pd.Series, train: pd.DataFrame):
@@ -210,19 +233,6 @@ def fit_variant(variant: pd.Series, train: pd.DataFrame):
         per_option=bool(variant["per_option"]),
         settings={SIZE_SETTING[variant["estimator"]]: size_of(variant)},
     )
-
-
-def rule_held_out(development: pd.DataFrame) -> pd.Series:
-    """Brier and cost of the simple rule on the held-out folds.
-
-    Its threshold is chosen on the four training folds each time, the same
-    way method A is trained, so the numbers are comparable.
-    """
-    policies = []
-    for train, check in question_folds(development):
-        threshold = choose_threshold(development.iloc[train])
-        policies.append(threshold_router(development.iloc[check], threshold))
-    return evaluate_policy(development, pd.concat(policies))
 
 
 def choose_lambdas(

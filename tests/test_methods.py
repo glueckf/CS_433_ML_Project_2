@@ -146,6 +146,43 @@ def test_outcome_modeling_with_ridge(toy_train: pd.DataFrame) -> None:
     _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
 
 
+@pytest.mark.parametrize("per_option", [False, True])
+def test_outcome_modeling_with_gradient_boosting(
+    toy_train: pd.DataFrame, per_option: bool
+) -> None:
+    models = fit_outcome_models(
+        toy_train,
+        estimator="gradient_boosting",
+        settings={"n_estimators": 10, "max_depth": 1, "min_samples_leaf": 1},
+        per_option=per_option,
+    )
+
+    _assert_scores(predict_action_scores(models, toy_train), len(toy_train))
+
+
+@pytest.mark.parametrize("per_option", [False, True])
+def test_multi_output_matches_separate_ridge_models(
+    toy_train: pd.DataFrame, per_option: bool
+) -> None:
+    multi_output = fit_outcome_models(
+        toy_train,
+        estimator="multi_output",
+        settings={"alpha": 1.0},
+        per_option=per_option,
+    )
+    separate = fit_outcome_models(
+        toy_train, estimator="ridge", settings={"alpha": 1.0}, per_option=per_option
+    )
+
+    multi_scores = predict_action_scores(multi_output, toy_train)
+    separate_scores = predict_action_scores(separate, toy_train)
+    _assert_scores(multi_scores, len(toy_train))
+    np.testing.assert_allclose(
+        multi_scores[["predicted_brier", "predicted_agent_cost"]],
+        separate_scores[["predicted_brier", "predicted_agent_cost"]],
+    )
+
+
 def test_outcome_modeling_with_one_model_per_option(toy_train: pd.DataFrame) -> None:
     models = fit_outcome_models(toy_train, estimator="ridge", per_option=True)
     assert set(models.brier) == set(models.agent_cost) == set(ACTIONS)
@@ -163,6 +200,18 @@ def test_outcome_modeling_with_one_model_per_option(toy_train: pd.DataFrame) -> 
 
 def test_incremental_modeling(toy_train: pd.DataFrame) -> None:
     models = fit_incremental_models(toy_train, estimator="ridge")
+    _assert_scores(predict_incremental_scores(models, toy_train), len(toy_train))
+
+
+def test_incremental_modeling_with_gradient_boosting(
+    toy_train: pd.DataFrame,
+) -> None:
+    models = fit_incremental_models(
+        toy_train,
+        estimator="gradient_boosting",
+        settings={"n_estimators": 10, "max_depth": 1},
+    )
+
     _assert_scores(predict_incremental_scores(models, toy_train), len(toy_train))
 
 
