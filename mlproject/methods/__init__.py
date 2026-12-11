@@ -6,7 +6,8 @@
 * ``pairwise.py``, method C: for every pair of options, predict which one is
   better.
 * ``best_option.py``, method D: predict the best option directly.
-* ``common.py``: the input checks and the score table all four share.
+* ``common.py``: the input checks and the score table all four share, and
+  ``fit_per_llm`` and ``predict_per_llm`` to train any method once per LLM.
 
 Every method has a ``fit_*`` function that trains on train or validation rows
 (never test) and a ``predict_*`` function that scores other rows. Every
@@ -30,7 +31,7 @@ from mlproject.methods.best_option import (
     fit_cost_sensitive_classifier,
     predict_cost_sensitive_scores,
 )
-from mlproject.methods.common import SCORE_COLUMNS
+from mlproject.methods.common import SCORE_COLUMNS, fit_per_llm, predict_per_llm
 from mlproject.methods.incremental import (
     IncrementalModels,
     fit_incremental_models,
@@ -57,8 +58,10 @@ __all__ = [
     "fit_incremental_models",
     "fit_outcome_models",
     "fit_pairwise_models",
+    "fit_per_llm",
     "predict_action_scores",
     "predict_cost_sensitive_scores",
     "predict_incremental_scores",
     "predict_pairwise_scores",
+    "predict_per_llm",
 ]

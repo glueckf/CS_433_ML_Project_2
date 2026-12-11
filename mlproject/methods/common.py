@@ -1,6 +1,13 @@
-"""Input checks and the score table that all four methods share."""
+"""Input checks and the score table that all four methods share.
+
+Also :func:`fit_per_llm` and :func:`predict_per_llm`, which train any method
+once per LLM instead of once for all LLMs together (#18).
+"""
 
 from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -113,6 +120,52 @@ def _positive_probability(model: Pipeline, x: pd.DataFrame) -> np.ndarray:
     if 1 not in classes:
         return np.zeros(len(x))
     return probabilities[:, list(classes).index(1)]
+
+
+def fit_per_llm(
+    fit: Callable[[pd.DataFrame], Any], train: pd.DataFrame
+) -> dict[str, Any]:
+    """Train a method once per LLM, each time on that LLM's rows only.
+
+    By default a method learns from all five LLMs together and sees the LLM
+    only as an input. Here every LLM gets its own model, so it can learn its
+    own patterns, but from a fifth of the data.
+
+    Args:
+        fit: One of the ``fit_*`` functions with its settings filled in, for
+            example ``partial(fit_outcome_models, estimator="ridge")``.
+        train: Training rows of any number of LLMs.
+
+    Returns:
+        The fitted models, keyed by LLM (the ``model`` column).
+    """
+    return {llm: fit(rows) for llm, rows in train.groupby("model")}
+
+
+def predict_per_llm(
+    predict: Callable[[Any, pd.DataFrame], pd.DataFrame],
+    models: dict[str, Any],
+    df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Score every row with the model of its own LLM.
+
+    Args:
+        predict: The ``predict_*`` function that matches the ``fit`` passed
+            to :func:`fit_per_llm`.
+        models: The output of :func:`fit_per_llm`.
+        df: Rows to score.
+
+    Returns:
+        One score table for all rows, as ``predict`` returns it.
+
+    Raises:
+        ValueError: If ``df`` has an LLM that no model was trained for.
+    """
+    unknown = set(df["model"]) - set(models)
+    if unknown:
+        raise ValueError(f"No model was trained for LLMs {sorted(unknown)}.")
+    parts = [predict(models[llm], rows) for llm, rows in df.groupby("model")]
+    return pd.concat(parts, ignore_index=True)
 
 
 def _assemble_scores(
