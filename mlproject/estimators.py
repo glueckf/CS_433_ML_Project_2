@@ -21,6 +21,7 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.linear_model import Ridge
+from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
@@ -36,6 +37,15 @@ REGRESSOR_DEFAULTS = {
         "min_samples_leaf": 5,
     },
     "ridge": {"alpha": 1.0},
+    # A small neural net with one hidden layer (#43). lbfgs is the solver
+    # sklearn recommends for small data. With little weight penalty it needs
+    # far more than the default 200 steps to converge on our data.
+    "mlp": {
+        "hidden_layer_sizes": (16,),
+        "solver": "lbfgs",
+        "alpha": 1.0,
+        "max_iter": 5_000,
+    },
     # Ridge natively accepts multiple target columns. Method A can therefore
     # fit one pipeline for Brier and cost; Ridge still estimates one coefficient
     # set per output rather than learning a dependency between the outputs.
@@ -119,9 +129,9 @@ def make_regressor(
     when ``name="multi_output"``.
 
     Args:
-        name: ``"random_forest"``, ``"gradient_boosting"``, ``"ridge"``, or
-            ``"multi_output"``. The multi-output option is a Ridge model that
-            can be fitted with a two-column target matrix.
+        name: ``"random_forest"``, ``"gradient_boosting"``, ``"ridge"``,
+            ``"mlp"`` or ``"multi_output"``. The multi-output option is a
+            Ridge model that can be fitted with a two-column target matrix.
         seed: Random seed used by estimators that use randomness.
         categorical_columns: Feature names to one-hot encode before fitting.
         **settings: Overrides for ``REGRESSOR_DEFAULTS[name]``, passed on to
@@ -140,6 +150,10 @@ def make_regressor(
     elif name == "gradient_boosting":
         estimator = GradientBoostingRegressor(**settings, random_state=seed)
         scale_numeric = False
+    elif name == "mlp":
+        # Like Ridge, the net's weight penalty assumes features on one scale.
+        estimator = MLPRegressor(**settings, random_state=seed)
+        scale_numeric = True
     else:
         # Ridge handles one target as usual and also supports multiple target
         # columns in a single fit, which is used by the outcome method.
