@@ -37,6 +37,7 @@ from mlproject.baselines import (
     choose_threshold,
     fixed_policy,
     market_rows,
+    rule_held_out,
     threshold_frontier,
     threshold_router,
 )
@@ -232,19 +233,6 @@ def fit_variant(variant: pd.Series, train: pd.DataFrame):
         per_option=bool(variant["per_option"]),
         settings={SIZE_SETTING[variant["estimator"]]: size_of(variant)},
     )
-
-
-def rule_held_out(development: pd.DataFrame) -> pd.Series:
-    """Brier and cost of the simple rule on the held-out folds.
-
-    Its threshold is chosen on the four training folds each time, the same
-    way method A is trained, so the numbers are comparable.
-    """
-    policies = []
-    for train, check in question_folds(development):
-        threshold = choose_threshold(development.iloc[train])
-        policies.append(threshold_router(development.iloc[check], threshold))
-    return evaluate_policy(development, pd.concat(policies))
 
 
 def choose_lambdas(

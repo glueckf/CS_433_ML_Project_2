@@ -33,6 +33,7 @@ from mlproject.baselines import (
     fixed_policy,
     market_rows,
     oracle_policy,
+    rule_held_out,
     threshold_frontier,
     threshold_router,
 )
@@ -188,9 +189,9 @@ def validation_frontier(
 ) -> tuple[pd.DataFrame, dict[float, pd.Series]]:
     """Refit CV-selected settings on train and evaluate policies on validation.
 
-    Settings are selected using grouped CV on training questions only. The
-    final refit uses train rows; validation outcomes are used only to calculate
-    metrics after predictions and actions are fixed.
+    Settings are selected using grouped CV on train and validation questions.
+    The final refit uses train rows; validation outcomes are then used to score
+    policies whose selection has already seen them through cross-validation.
 
     Args:
         train: Chronological training rows used to refit selected models.
@@ -258,22 +259,7 @@ def choose_operating_lambdas(
     d2_budget = evaluate_policy(development, fixed_policy(development, ACTIONS[1]))[
         "cost"
     ]
-    rule_costs = []
-    for train_positions, check_positions in question_folds(development):
-        fold_train = development.iloc[train_positions].copy()
-        fold_check = development.iloc[check_positions]
-        if "split" in fold_train:
-            fold_train["split"] = "train"
-        threshold = choose_threshold(
-            fold_train, feature=RULE_FEATURE, routed_action=RULE_ACTION
-        )
-        rule_costs.append(
-            evaluate_policy(
-                fold_check,
-                threshold_router(fold_check, threshold, RULE_FEATURE, RULE_ACTION),
-            )["cost"]
-        )
-    rule_budget = float(np.mean(rule_costs))
+    rule_budget = float(rule_held_out(development)["cost"])
     return {
         "D2 budget": float(best_within_budget(cv_curve, d2_budget).name),
         "simple-rule budget": float(best_within_budget(cv_curve, rule_budget).name),
@@ -520,6 +506,11 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
     folds = question_folds(development, n_splits=5, seed=RANDOM_SEED)
     metric_rows = []
     for candidate_id, candidate in enumerate(grid):
+        print(
+            f"Cross-validating candidate {candidate_id + 1}/{len(grid)}: "
+            f"{candidate.name}",
+            flush=True,
+        )
         # Give each fold a stable seed, reset for every candidate to make the
         # stochastic estimators comparable across the same fold assignments.
         fold_seeds = count(RANDOM_SEED)
@@ -530,9 +521,6 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
             fold_seeds=fold_seeds,
         ):
             """Fit this candidate using the seed assigned to each fold."""
-            fold_train = fold_train.copy()
-            if "split" in fold_train:
-                fold_train["split"] = "train"
             return fit_incremental_models(
                 fold_train,
                 estimator=candidate.estimator,
