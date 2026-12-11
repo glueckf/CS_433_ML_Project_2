@@ -4,11 +4,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from mlproject.baselines import oracle_policy
 from mlproject.data import ACTIONS, DIRECT_ACTION, OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
 from mlproject.features import NEW_FEATURE_COLUMNS
 from mlproject.methods import (
     OutcomeModels,
+    best_option_labels,
     fit_cost_sensitive_classifier,
     fit_incremental_models,
     fit_outcome_models,
@@ -244,6 +246,49 @@ def test_cost_sensitive_classification(toy_train: pd.DataFrame) -> None:
     models = fit_cost_sensitive_classifier(toy_train, lam=0.1)
     scores = predict_cost_sensitive_scores(models, toy_train)
     _assert_scores(scores, len(toy_train))
+
+
+@pytest.mark.parametrize("lam", [0.0, 1.0, 10.0])
+def test_best_option_labels_match_the_oracle(
+    toy_train: pd.DataFrame, lam: float
+) -> None:
+    """Method D learns exactly the options the oracle picks."""
+    labels = best_option_labels(toy_train, lam)["label"]
+    oracle = oracle_policy(toy_train, lam=lam)
+    pd.testing.assert_series_equal(
+        labels.sort_index(), oracle.sort_index(), check_names=False
+    )
+
+
+def test_best_option_margins(toy_train: pd.DataFrame) -> None:
+    # At lam=0 the margin is the gap between the two lowest Brier scores,
+    # see FORECASTS in conftest.py. deepseek is toy model "a".
+    margins = best_option_labels(toy_train, 0.0)["margin"]
+    assert margins["deepseek", "q1"] == pytest.approx(0.04 - 0.01)
+    assert margins["deepseek", "q2"] == pytest.approx(0.16 - 0.09)
+    # A tie gives margin 0 and the option that comes first in ACTIONS.
+    tied = toy_train.copy()
+    context = tied["model"].eq("deepseek") & tied["question_id"].eq("q1")
+    tied.loc[context, "brier"] = 0.01
+    labels = best_option_labels(tied, 0.0)
+    assert labels.loc[("deepseek", "q1"), "margin"] == 0
+    assert labels.loc[("deepseek", "q1"), "label"] == DIRECT_ACTION
+
+
+def test_weight_by_margin_passes_the_margins(toy_train: pd.DataFrame) -> None:
+    # Without class weights, a tree's root holds the sum of the sample weights.
+    settings = {"class_weight": None}
+    weighted = fit_cost_sensitive_classifier(
+        toy_train,
+        lam=0.0,
+        estimator="decision_tree",
+        settings=settings,
+        weight_by_margin=True,
+    )
+    root_weight = weighted.classifier.named_steps["estimator"].tree_
+    total = best_option_labels(toy_train, 0.0)["margin"].sum()
+    assert root_weight.weighted_n_node_samples[0] == pytest.approx(total)
+    _assert_scores(predict_cost_sensitive_scores(weighted, toy_train), len(toy_train))
 
 
 @pytest.mark.parametrize(
