@@ -30,6 +30,7 @@ from mlproject.methods.best_option import (
     fit_cost_sensitive_classifier,
     predict_cost_sensitive_scores,
 )
+from mlproject.methods.cautious import cautious_scores, cautious_scores_grid
 from mlproject.methods.common import SCORE_COLUMNS
 from mlproject.methods.incremental import (
     IncrementalModels,
@@ -49,6 +50,8 @@ from mlproject.methods.pairwise import (
 
 __all__ = [
     "SCORE_COLUMNS",
+    "cautious_scores",
+    "cautious_scores_grid",
     "CostSensitiveModels",
     "IncrementalModels",
     "OutcomeModels",
