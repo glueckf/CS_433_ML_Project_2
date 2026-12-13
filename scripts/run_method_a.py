@@ -87,6 +87,11 @@ LAMBDAS = np.r_[0.0, np.geomspace(0.1, 100, 30)]
 N_BOOT = 2_000
 
 
+def estimator_label(estimator: str) -> str:
+    """Name of a model type in figures, for example ``random forest``."""
+    return "neural net" if estimator == "mlp" else estimator.replace("_", " ")
+
+
 def brier_error(scores: pd.DataFrame, df: pd.DataFrame) -> float:
     """Mean squared error of the predicted Brier, averaged over the folds."""
     keys = [*CONTEXT_KEYS, "action"]
@@ -201,7 +206,7 @@ def plot_fit_check(
                 ax.invert_xaxis()
             layout = "per option" if best["per_option"] else "shared"
             features = "+ new features" if best["new_features"] else "CSV features"
-            ax.set_title(f"{estimator.replace('_', ' ')}, {layout}, {features}")
+            ax.set_title(f"{estimator_label(estimator)}, {layout}, {features}")
             ax.set_xlabel(f"{SIZE_SETTING[estimator]} (right = more flexible)")
         for ax in axes[len(SIZES) :]:
             ax.set_visible(False)
@@ -215,7 +220,7 @@ def plot_fit_check(
 def variant_name(variant: pd.Series) -> str:
     """Short label such as ``A*, ridge``. The star marks the new features."""
     star = "*" if variant["new_features"] else ""
-    return f"A{star}, {variant['estimator'].replace('_', ' ')}"
+    return f"A{star}, {estimator_label(variant['estimator'])}"
 
 
 def size_of(variant: pd.Series) -> float | int:
