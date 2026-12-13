@@ -28,6 +28,7 @@ Methods C and D only rank the options. Their cost column is 0, so pick with
 
 from mlproject.methods.best_option import (
     CostSensitiveModels,
+    best_option_labels,
     fit_cost_sensitive_classifier,
     predict_cost_sensitive_scores,
 )
@@ -45,6 +46,7 @@ from mlproject.methods.outcome import (
 from mlproject.methods.pairwise import (
     PairwiseModels,
     fit_pairwise_models,
+    predict_pair_probabilities,
     predict_pairwise_scores,
 )
 
@@ -54,6 +56,7 @@ __all__ = [
     "IncrementalModels",
     "OutcomeModels",
     "PairwiseModels",
+    "best_option_labels",
     "fit_cost_sensitive_classifier",
     "fit_incremental_models",
     "fit_outcome_models",
@@ -62,6 +65,7 @@ __all__ = [
     "predict_action_scores",
     "predict_cost_sensitive_scores",
     "predict_incremental_scores",
+    "predict_pair_probabilities",
     "predict_pairwise_scores",
     "predict_per_llm",
 ]
