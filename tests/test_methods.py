@@ -15,11 +15,13 @@ from mlproject.methods import (
     fit_incremental_models,
     fit_outcome_models,
     fit_pairwise_models,
+    fit_per_llm,
     predict_action_scores,
     predict_cost_sensitive_scores,
     predict_incremental_scores,
     predict_pair_probabilities,
     predict_pairwise_scores,
+    predict_per_llm,
 )
 
 # build_features() only knows the real model names. Renaming the toy models
@@ -199,6 +201,31 @@ def test_outcome_modeling_with_one_model_per_option(toy_train: pd.DataFrame) -> 
         scores.loc[direct.index, "predicted_brier"],
         predict_action_scores(alone, direct)["predicted_brier"],
     )
+
+
+def test_one_model_per_llm(toy_train: pd.DataFrame) -> None:
+    def fit(rows: pd.DataFrame) -> OutcomeModels:
+        return fit_outcome_models(rows, estimator="ridge")
+
+    models = fit_per_llm(fit, toy_train)
+    assert set(models) == set(toy_train["model"])
+    scores = predict_per_llm(predict_action_scores, models, toy_train)
+    _assert_scores(scores, len(toy_train))
+
+    # Each LLM's rows are scored by the model that only saw that LLM.
+    deepseek = toy_train[toy_train["model"] == "deepseek"]
+    alone = predict_action_scores(fit(deepseek), deepseek)
+    from_scores = scores[scores["model"] == "deepseek"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(from_scores, alone)
+
+
+def test_one_model_per_llm_needs_every_llm_in_training(
+    toy_train: pd.DataFrame,
+) -> None:
+    deepseek = toy_train[toy_train["model"] == "deepseek"]
+    models = fit_per_llm(fit_outcome_models, deepseek)
+    with pytest.raises(ValueError, match="gemini"):
+        predict_per_llm(predict_action_scores, models, toy_train)
 
 
 def test_incremental_modeling(toy_train: pd.DataFrame) -> None:
