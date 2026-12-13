@@ -33,14 +33,16 @@ class PairwiseModels:
     lam: float
     estimator: str
     new_features: bool = False
+    market: bool = True
 
 
-def _pair_rows(df: pd.DataFrame, new_features: bool) -> pd.DataFrame:
+def _pair_rows(df: pd.DataFrame, new_features: bool, market: bool) -> pd.DataFrame:
     """Build one input row per context and pair of options.
 
     Args:
         df: Context-action rows with every option once per context.
         new_features: Also add ``NEW_FEATURE_COLUMNS`` to the context part.
+        market: Keep ``MARKET_COLUMNS`` in the context part.
 
     Returns:
         A float table indexed by ``(action_a, action_b, model, question_id)``,
@@ -51,7 +53,7 @@ def _pair_rows(df: pd.DataFrame, new_features: bool) -> pd.DataFrame:
     Raises:
         ValueError: If a context does not have every option.
     """
-    context = build_features(df, new_features=new_features)
+    context = build_features(df, new_features=new_features, market=market)
     options = build_option_features(df)[OPTION_COLUMNS]
     blocks = [
         pd.concat(
@@ -75,6 +77,7 @@ def fit_pairwise_models(
     lam: float = 0.0,
     *,
     new_features: bool = False,
+    market: bool = True,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -87,6 +90,8 @@ def fit_pairwise_models(
             forming pair labels.
         new_features: Also give the model ``NEW_FEATURE_COLUMNS``, see
             ``features.py``.
+        market: Keep the market columns. ``False`` leaves out
+            ``MARKET_COLUMNS`` (see ``features.py``).
         estimator: Classifier factory name supported by ``make_classifier``.
         seed: Random seed passed to the classifier factory.
         settings: Overrides for the model's default settings, such as
@@ -103,7 +108,7 @@ def fit_pairwise_models(
         index=CONTEXT_KEYS, columns="action", values=["brier", "agent_cost"]
     )
     losses = wide["brier"] + lam * wide["agent_cost"]
-    pairs = _pair_rows(train_df, new_features)
+    pairs = _pair_rows(train_df, new_features, market)
     # Label 1 when the first option is at least as good. Ties go to the first,
     # which is the cheaper one.
     labels = np.concatenate(
@@ -114,7 +119,7 @@ def fit_pairwise_models(
     ).astype(int)
     classifier = make_classifier(estimator, seed=seed, **(settings or {}))
     classifier.fit(pairs, labels)
-    return PairwiseModels(classifier, lam, estimator, new_features)
+    return PairwiseModels(classifier, lam, estimator, new_features, market)
 
 
 def predict_pair_probabilities(models: PairwiseModels, df: pd.DataFrame) -> pd.Series:
@@ -129,7 +134,7 @@ def predict_pair_probabilities(models: PairwiseModels, df: pd.DataFrame) -> pd.S
         ``(action_a, action_b, model, question_id)``.
     """
     _validate_score_rows(df)
-    pairs = _pair_rows(df, models.new_features)
+    pairs = _pair_rows(df, models.new_features, models.market)
     return pd.Series(
         _positive_probability(models.classifier, pairs),
         index=pairs.index,

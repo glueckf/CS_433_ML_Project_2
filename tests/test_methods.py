@@ -1,5 +1,7 @@
 """Tests for the four learned methods and their estimator choices."""
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,7 +9,7 @@ import pytest
 from mlproject.baselines import oracle_policy
 from mlproject.data import ACTIONS, DIRECT_ACTION, OUTCOME_COLUMNS
 from mlproject.evaluation import select_actions
-from mlproject.features import NEW_FEATURE_COLUMNS
+from mlproject.features import MARKET_COLUMNS, NEW_FEATURE_COLUMNS
 from mlproject.methods import (
     OutcomeModels,
     best_option_labels,
@@ -27,6 +29,8 @@ from mlproject.methods import (
 # build_features() only knows the real model names. Renaming the toy models
 # keeps every number in conftest.py as it is.
 TOY_TO_REAL_MODEL = {"a": "deepseek", "b": "gemini"}
+# The market columns that come from the CSV. The others are built from them.
+MARKET_CSV_COLUMNS = MARKET_COLUMNS[:3]
 
 
 @pytest.fixture
@@ -420,6 +424,31 @@ def test_question_methods_can_use_the_new_features(
     models = fit(toy_train, lam=0.1, new_features=True)
     assert set(NEW_FEATURE_COLUMNS) <= set(models.classifier.feature_names_in_)
     _assert_scores(predict(models, toy_train), len(toy_train))
+
+
+@pytest.mark.parametrize(
+    ("fit", "predict"),
+    [
+        (fit_outcome_models, predict_action_scores),
+        (fit_incremental_models, predict_incremental_scores),
+        (partial(fit_pairwise_models, lam=0.1), predict_pairwise_scores),
+        (
+            partial(fit_cost_sensitive_classifier, lam=0.1),
+            predict_cost_sensitive_scores,
+        ),
+    ],
+)
+def test_without_market_the_market_price_changes_nothing(
+    toy_train: pd.DataFrame, fit, predict
+) -> None:
+    """With market=False, no method can see the market, in training or scoring."""
+    moved = toy_train.copy()
+    moved[MARKET_CSV_COLUMNS] = 1 - moved[MARKET_CSV_COLUMNS]
+    before, after = (
+        predict(fit(df, new_features=True, market=False), df)
+        for df in (toy_train, moved)
+    )
+    pd.testing.assert_frame_equal(after, before)
 
 
 def test_pairwise_needs_every_option(toy_train: pd.DataFrame) -> None:

@@ -43,12 +43,14 @@ class OutcomeModels:
     agent_cost: Pipeline | dict[str, Pipeline]
     estimator: str
     new_features: bool = False
+    market: bool = True
 
 
 def fit_outcome_models(
     train_df: pd.DataFrame,
     *,
     new_features: bool = False,
+    market: bool = True,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -61,6 +63,8 @@ def fit_outcome_models(
             Brier and agent-cost outcomes.
         new_features: Also give the models ``NEW_FEATURE_COLUMNS``, see
             ``features.py``.
+        market: Keep the market columns. ``False`` leaves out
+            ``MARKET_COLUMNS`` (see ``features.py``).
         estimator: Regressor factory name supported by ``make_regressor``.
         seed: Base random seed; each fitted model receives a distinct seed.
         settings: Overrides for the model's default settings, such as
@@ -75,7 +79,7 @@ def fit_outcome_models(
         context-action row.
     """
     _require_training_data(train_df, "fit_outcome_models")
-    x = build_option_features(train_df, new_features=new_features)
+    x = build_option_features(train_df, new_features=new_features, market=market)
 
     if estimator == "multi_output":
         targets = train_df[["brier", "agent_cost"]].to_numpy()
@@ -89,7 +93,7 @@ def fit_outcome_models(
         if not per_option:
             rows = np.ones(len(train_df), dtype=bool)
             model = fit_joint(rows, seed)
-            return OutcomeModels(model, model, estimator, new_features)
+            return OutcomeModels(model, model, estimator, new_features, market)
 
         joint_models: dict[str, Pipeline] = {}
         for number, action in enumerate(ACTIONS):
@@ -97,7 +101,9 @@ def fit_outcome_models(
             joint_models[action] = fit_joint(rows, seed + number)
         # Both fields reference the same per-action models; each predicts
         # [Brier, agent_cost] for the rows belonging to that action.
-        return OutcomeModels(joint_models, joint_models, estimator, new_features)
+        return OutcomeModels(
+            joint_models, joint_models, estimator, new_features, market
+        )
 
     def fit_pair(rows: np.ndarray, seed: int) -> tuple[Pipeline, Pipeline]:
         """Fit a Brier and a cost model on the rows marked in ``rows``."""
@@ -109,13 +115,13 @@ def fit_outcome_models(
 
     if not per_option:
         brier, cost = fit_pair(np.ones(len(train_df), dtype=bool), seed)
-        return OutcomeModels(brier, cost, estimator, new_features)
+        return OutcomeModels(brier, cost, estimator, new_features, market)
 
     brier, cost = {}, {}
     for number, action in enumerate(ACTIONS):
         rows = (train_df["action"] == action).to_numpy()
         brier[action], cost[action] = fit_pair(rows, seed + 2 * number)
-    return OutcomeModels(brier, cost, estimator, new_features)
+    return OutcomeModels(brier, cost, estimator, new_features, market)
 
 
 def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFrame:
@@ -131,7 +137,9 @@ def predict_action_scores(models: OutcomeModels, df: pd.DataFrame) -> pd.DataFra
         and agent-cost columns.
     """
     _validate_score_rows(df)
-    x = build_option_features(df, new_features=models.new_features)
+    x = build_option_features(
+        df, new_features=models.new_features, market=models.market
+    )
     actions = df["action"].to_numpy()
     if models.estimator == "multi_output":
         predictions = _predict_multi_output(models.brier, x, actions)

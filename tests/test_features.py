@@ -7,6 +7,7 @@ from mlproject import features
 from mlproject.data import CONTEXT_KEYS, OUTCOME_COLUMNS, SOURCES, load_core
 from mlproject.features import (
     CSV_NUMBER_COLUMNS,
+    MARKET_COLUMNS,
     NEW_FEATURE_COLUMNS,
     OPTION_COLUMNS,
     build_features,
@@ -64,6 +65,34 @@ def test_new_features_only_add_columns(toy_core: pd.DataFrame) -> None:
     new = toy_features(toy_core, new_features=True)
     assert list(new.columns) == list(old.columns) + NEW_FEATURE_COLUMNS
     pd.testing.assert_frame_equal(new[old.columns], old)
+
+
+@BOTH_VERSIONS
+def test_without_market_only_market_columns_go(
+    toy_core: pd.DataFrame, new_features: bool
+) -> None:
+    """market=False drops the market columns and keeps everything else."""
+    with_market = toy_features(toy_core, new_features)
+    without = build_features(
+        toy_core, new_features=new_features, market=False, models=TOY_MODELS
+    )
+    assert not set(MARKET_COLUMNS) & set(without.columns)
+    kept = [c for c in with_market.columns if c not in MARKET_COLUMNS]
+    pd.testing.assert_frame_equal(without, with_market[kept])
+
+
+def test_without_market_a_new_market_price_changes_nothing(
+    toy_core: pd.DataFrame,
+) -> None:
+    """No kept column is built from the market price."""
+    moved = toy_core.assign(
+        external_market_probability=1 - toy_core["external_market_probability"]
+    )
+    before, after = (
+        build_features(df, new_features=True, market=False, models=TOY_MODELS)
+        for df in (toy_core, moved)
+    )
+    pd.testing.assert_frame_equal(after, before)
 
 
 def test_one_float_row_per_context(toy_core: pd.DataFrame) -> None:
