@@ -147,7 +147,7 @@ def rule_held_out(
     feature: str = RULE_FEATURE,
     routed_action: str = RULE_ACTION,
 ) -> pd.Series:
-    """Pooled held-out Brier and cost of the simple rule, see `rule_held_out_policy()`."""
+    """Pooled held-out Brier and cost of the rule, see `rule_held_out_policy()`."""
     policy = rule_held_out_policy(development, feature, routed_action)
     return evaluate_policy(development, policy)
 
