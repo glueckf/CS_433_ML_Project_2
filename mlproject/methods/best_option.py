@@ -35,6 +35,7 @@ class CostSensitiveModels:
     estimator: str
     new_features: bool = False
     weight_by_margin: bool = False
+    market: bool = True
 
 
 def best_option_labels(df: pd.DataFrame, lam: float) -> pd.DataFrame:
@@ -67,6 +68,7 @@ def fit_cost_sensitive_classifier(
     lam: float,
     *,
     new_features: bool = False,
+    market: bool = True,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -78,6 +80,8 @@ def fit_cost_sensitive_classifier(
         train_df: Training rows with outcomes, one row per context and option.
         lam: Cost penalty used for the labels.
         new_features: Also use ``NEW_FEATURE_COLUMNS`` (see ``features.py``).
+        market: Keep the market columns. ``False`` leaves out
+            ``MARKET_COLUMNS`` (see ``features.py``).
         estimator: ``"random_forest"`` or ``"decision_tree"``.
         seed: Random seed of the classifier.
         settings: Changes to the default settings in ``estimators.py``, such
@@ -91,7 +95,7 @@ def fit_cost_sensitive_classifier(
     _require_training_data(train_df, "fit_cost_sensitive_classifier")
     _require_complete_actions(train_df)
     # Only features known before any option runs.
-    x = build_features(train_df, new_features=new_features)
+    x = build_features(train_df, new_features=new_features, market=market)
     labels = best_option_labels(train_df, lam).reindex(x.index)
     classifier = make_classifier(estimator, seed=seed, **(settings or {}))
     # The pipeline step that gets the weights is called "estimator".
@@ -102,7 +106,7 @@ def fit_cost_sensitive_classifier(
     )
     classifier.fit(x, labels["label"].to_numpy(), **weights)
     return CostSensitiveModels(
-        classifier, lam, estimator, new_features, weight_by_margin
+        classifier, lam, estimator, new_features, weight_by_margin, market
     )
 
 
@@ -125,7 +129,7 @@ def predict_cost_sensitive_scores(
     """
     _validate_score_rows(df)
     # One prediction per context.
-    x = build_features(df, new_features=models.new_features)
+    x = build_features(df, new_features=models.new_features, market=models.market)
     probabilities = models.classifier.predict_proba(x)
     classes = list(models.classifier.named_steps["estimator"].classes_)
     probability_by_context = dict(zip(x.index, probabilities, strict=True))
