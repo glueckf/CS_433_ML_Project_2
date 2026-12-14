@@ -112,6 +112,23 @@ def test_gradient_boosting_regressor_fits_and_predicts(
     assert model.named_steps["estimator"].max_depth == 1
 
 
+def test_mlp_regressor_fits_scaled_and_is_reproducible(
+    sample_features: pd.DataFrame,
+) -> None:
+    target = np.array([0.1, 0.8, 0.2, 0.7, 0.15, 0.9])
+    predictions = []
+    for _ in range(2):
+        model = make_regressor("mlp", seed=5, categorical_columns=["source"])
+        model.fit(sample_features, target)
+        predictions.append(model.predict(sample_features))
+
+    assert predictions[0].shape == (len(sample_features),)
+    assert np.isfinite(predictions[0]).all()
+    np.testing.assert_allclose(predictions[0], predictions[1])
+    scaler = model.named_steps["preprocessor"].named_transformers_["remainder"]
+    np.testing.assert_allclose(scaler.mean_, sample_features["signal"].mean())
+
+
 def test_multi_output_ridge_predicts_two_targets(
     sample_features: pd.DataFrame,
 ) -> None:
@@ -224,6 +241,7 @@ def test_random_forest_classifier_has_no_depth_limit_by_default() -> None:
         (make_classifier, "decision_tree", {"max_depth": None}),
         (make_regressor, "random_forest", {"max_depth": 3, "min_samples_leaf": 8}),
         (make_regressor, "ridge", {"alpha": 10.0}),
+        (make_regressor, "mlp", {"alpha": 10.0, "hidden_layer_sizes": (4,)}),
     ],
 )
 def test_settings_reach_the_estimator(factory, name, settings) -> None:
