@@ -8,6 +8,10 @@ numbers. Model and source become 0/1 columns.
 ``build_features(df, new_features=True)`` adds a few columns we built
 ourselves. Running a method both ways shows whether they help.
 
+``build_features(df, market=False)`` leaves out ``MARKET_COLUMNS``, every
+column that uses the market price. It shows what a method can do without the
+market (#36).
+
 The new columns, with ``p`` the direct answer's probability and ``q`` the
 market price:
 
@@ -72,6 +76,14 @@ NEW_FEATURE_COLUMNS = [
     "market_implied_direct_brier",
     *(f"log_{column}" for column in LOG_COST_COLUMNS + LOG_TOKEN_COLUMNS),
 ]
+# Every column that uses the market price, from the CSV or built by us.
+MARKET_COLUMNS = [
+    "external_market_probability",
+    "external_market_uncertainty",
+    "direct_market_disagreement",
+    "direct_minus_market",
+    "market_implied_direct_brier",
+]
 OPTION_COLUMNS = [
     *(f"action_{action}" for action in ACTIONS),
     "delegation_budget_D",
@@ -83,6 +95,7 @@ def build_features(
     df: pd.DataFrame,
     *,
     new_features: bool = False,
+    market: bool = True,
     models: Sequence[str] = MODELS,
     sources: Sequence[str] = SOURCES,
 ) -> pd.DataFrame:
@@ -93,6 +106,7 @@ def build_features(
             since no outcome column is read.
         new_features: Also add ``NEW_FEATURE_COLUMNS``, described in the
             module docstring.
+        market: Keep ``MARKET_COLUMNS``. With ``False`` they are left out.
         models: Base models that get a ``model_<name>`` column.
         sources: Question sources that get a ``source_<name>`` column.
 
@@ -113,13 +127,17 @@ def build_features(
     ]
     if new_features:
         parts.append(_new_features(ctx))
-    return pd.concat(parts, axis=1).astype(float)
+    x = pd.concat(parts, axis=1).astype(float)
+    if not market:
+        x = x.drop(columns=MARKET_COLUMNS, errors="ignore")
+    return x
 
 
 def build_option_features(
     df: pd.DataFrame,
     *,
     new_features: bool = False,
+    market: bool = True,
     models: Sequence[str] = MODELS,
     sources: Sequence[str] = SOURCES,
 ) -> pd.DataFrame:
@@ -128,6 +146,7 @@ def build_option_features(
     Args:
         df: The core table, or any subset of its rows.
         new_features: Also add ``NEW_FEATURE_COLUMNS``.
+        market: Keep ``MARKET_COLUMNS``. With ``False`` they are left out.
         models: Base models that get a ``model_<name>`` column.
         sources: Question sources that get a ``source_<name>`` column.
 
@@ -137,7 +156,11 @@ def build_option_features(
         :func:`build_features` followed by ``OPTION_COLUMNS``.
     """
     context = build_features(
-        df, new_features=new_features, models=models, sources=sources
+        df,
+        new_features=new_features,
+        market=market,
+        models=models,
+        sources=sources,
     )
     index = pd.MultiIndex.from_frame(df[[*CONTEXT_KEYS, "action"]])
     # Copy each context's row to every option of that context.
