@@ -347,7 +347,6 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
     fit_axes[0].set_ylim(0.08, 0.16)
     fit_axes[0].set_yticks((0.08, 0.10, 0.12, 0.14, 0.16))
     fit_axes[1].set_xlabel("Four best candidates per family, ranked by CV loss")
-    fit_figure.suptitle(f"Method B: four best candidates per family (λ={lam:g})")
     fit_figure.legend(
         *fit_axes[0].get_legend_handles_labels(),
         loc="lower center",
@@ -468,7 +467,6 @@ def plot_method_b_frontier(
             zorder=4,
             label="_nolegend_",
         )
-    ax.set_title("Method B compared with the simple rule")
     return save_figure(ax.figure, "frontier_method_b")
 
 

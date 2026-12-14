@@ -211,7 +211,6 @@ def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
             ax.set_ylabel("Mean Brier")
         handles, labels = axes.flat[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=4, frameon=False)
-        fig.suptitle("A router per LLM is no better overall, held-out folds")
     return fig
 
 

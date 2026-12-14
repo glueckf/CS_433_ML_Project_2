@@ -185,10 +185,6 @@ def plot_gains(gains: pd.DataFrame) -> plt.Figure:
         axes[0].yaxis.set_major_locator(MultipleLocator(0.1))
         axes[0].set_ylabel("Brier gain over direct\n(higher = option is better)")
         axes[0].legend(frameon=False, loc="upper left")
-        fig.suptitle(
-            "D2 and D3 pay off when the direct answer is far from the market",
-            fontsize=9,
-        )
     return fig
 
 
@@ -340,11 +336,6 @@ def plot_picks(picks: pd.DataFrame) -> plt.Figure:
         axes[1, 0].set_ylabel("Brier gain over direct\n(higher = better)")
         handles, labels = axes[0, 0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=3, frameon=False)
-        fig.suptitle(
-            "All three spend most far from the market, "
-            "A and C also spend where it does not pay off",
-            fontsize=9,
-        )
     return fig
 
 

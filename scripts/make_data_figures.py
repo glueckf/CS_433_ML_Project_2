@@ -89,7 +89,6 @@ def plot_cost_quality_by_model(dev: pd.DataFrame) -> None:
     ax.minorticks_off()
     ax.set_xlabel("Mean cost per context (log scale)")
     ax.set_ylabel("Mean Brier (lower = better)")
-    ax.set_title("Routing helps some models, hurts others")
     # Outside the plot on the right, so it never covers a line. The title
     # explains the markers: each line goes from direct (hollow) to D=3.
     ax.legend(
@@ -151,7 +150,6 @@ def plot_brier_by_date(dev: pd.DataFrame) -> None:
     ax.set_xticks(list(positions), labels)
     ax.set_xlabel(f"Benchmark date ({dates[0]:%Y}–{dates[-1]:%y}), number of questions")
     ax.set_ylabel("Mean Brier (lower = better)")
-    ax.set_title("Difficulty jumps between dates, within train too")
     ax.legend(frameon=False, ncols=3, loc="upper left")
     save(fig, "data_brier_by_date")
 
@@ -193,7 +191,7 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
     left.set_xticks(list(x), by_source.index)
     left.set_ylim(0, 0.25)  # headroom for the legend above the bars
     left.set_ylabel("Mean Brier (lower = better)")
-    left.set_title("(a) The market beats the AI on most sources")
+    left.set_title("(a)", loc="left")
     left.legend(frameon=False, loc="upper left")
 
     # (b) Brier change per disagreement bin: routed minus direct, i.e. minus
@@ -214,7 +212,7 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
     right.set_xticks(list(x), bin_labels, fontsize=6.5)  # five labels, narrow panel
     right.set_xlabel("Gap between AI and market, |p_direct − p_market|")
     right.set_ylabel("Brier change vs. direct (lower = better)")
-    right.set_title("(b) Routing helps when AI and market disagree")
+    right.set_title("(b)", loc="left")
     right.legend(frameon=False)
 
     save(fig, "data_market_and_disagreement")

@@ -112,7 +112,6 @@ def main() -> None:
             },
         },
     )
-    ax.set_title("The simple rule beats every fixed option")
     path = save_figure(ax.figure, "frontier_baselines")
     print(f"Wrote {path} and .png")
 

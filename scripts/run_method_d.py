@@ -277,7 +277,6 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
             },
         },
     )
-    ax.set_title("Method D does not beat the simple rule")
     path = save_figure(ax.figure, "frontier_method_d")
     print(f"Wrote {path} and .png")
 
@@ -347,7 +346,6 @@ def main() -> None:
     fig = plot_fit_check(
         table[weighted], chosen[chosen["weight_by_margin"]], references
     )
-    fig.suptitle("Contexts weighted by margin", fontsize=9)
     path = save_figure(fig, "method_d_fit_check")
     print(f"Wrote {path} and .png")
 

@@ -372,7 +372,6 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
             },
         },
     )
-    ax.set_title("Method C does not beat the simple rule")
     path = save_figure(ax.figure, "frontier_method_c")
     print(f"Wrote {path} and .png")
 

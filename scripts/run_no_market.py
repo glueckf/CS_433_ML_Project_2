@@ -258,7 +258,6 @@ def plot_comparison(table: pd.DataFrame):
         axes[-1].set_xlabel("Brier minus always direct, λ = 0 (left = routing helps)")
         handles, labels = axes[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=2, frameon=False)
-        fig.suptitle("Without the market, routing helps much less")
     return fig
 
 
