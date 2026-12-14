@@ -73,6 +73,37 @@ def subsample_folds(
     return subsampled
 
 
+def leave_one_llm_out(
+    df: pd.DataFrame, folds: list[tuple[np.ndarray, np.ndarray]]
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Split every fold further, so that each LLM is held out once (#18).
+
+    For each fold and each LLM, the model trains on the fold's training
+    questions of the other LLMs and is scored on the fold's held-out
+    questions of that LLM. It never sees the LLM, and never sees the
+    question through another LLM either.
+
+    Args:
+        df: The table the folds index into, with a ``model`` column.
+        folds: Row positions, for example from :func:`question_folds`.
+
+    Returns:
+        Folds in the same format, one per fold and LLM. Every held-out
+        position of ``folds`` is held out exactly once.
+    """
+    llms = df["model"].to_numpy()
+    split = []
+    for train_positions, check_positions in folds:
+        for llm in np.unique(llms):
+            split.append(
+                (
+                    train_positions[llms[train_positions] != llm],
+                    check_positions[llms[check_positions] == llm],
+                )
+            )
+    return split
+
+
 def cross_validate(
     df: pd.DataFrame,
     fit: Callable[[pd.DataFrame], Any],

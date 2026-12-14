@@ -1,4 +1,4 @@
-"""One router for all five LLMs, or one per LLM (issue #18)?
+"""One router for all five LLMs, one per LLM, or one that never saw the LLM (#18)?
 
 Run from the repository root:
 
@@ -9,6 +9,11 @@ as an input. Here method A and the simple rule are also trained once per LLM,
 each on that LLM's rows only. A router per LLM can learn that routing pays off
 for one LLM and not for another, but it has a fifth of the data to learn from.
 
+The third layout leaves the LLM out: the router trains on the other four
+LLMs and is scored on the fifth. If it still works there, it has learned a
+general rule about when routing pays off, not a quirk of one LLM. It sees
+the left-out LLM as none of the four it knows.
+
 Everything is scored on held-out cross-validation folds of the 185 train and
 validation questions, as in #12. Validation alone has only 34 questions per
 LLM, too few to compare anything. Method A keeps the settings #12 chose for
@@ -16,8 +21,9 @@ it, and both routers pick on Brier alone (``lam=0``), like the simple rule's
 threshold does.
 
 The table goes to ``results/per_llm.csv``: Brier and cost per LLM and router,
-and how much the per-LLM version changes the Brier, with a bootstrap range
-and the range over five fold seeds. The figure, one panel per LLM, goes to
+and how much the per-LLM and left-out versions change the Brier compared
+with the shared one, with a bootstrap range and the range over five fold
+seeds. The figure, one panel per LLM, goes to
 ``reports/figures/per_llm_frontier``.
 """
 
@@ -56,7 +62,7 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
-from mlproject.validation import cross_validate, question_folds
+from mlproject.validation import cross_validate, leave_one_llm_out, question_folds
 
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
@@ -75,8 +81,14 @@ METHOD_A = {
         per_option=True,
         settings={"min_samples_leaf": 10},
     ),
+    "A, gradient boosting": partial(
+        fit_outcome_models,
+        estimator="gradient_boosting",
+        per_option=True,
+        settings={"max_depth": 2},
+    ),
 }
-LAYOUTS = ("shared", "per LLM")
+LAYOUTS = ("shared", "per LLM", "left out")
 # The first seed gives the table's estimates and the figure. The others only
 # show how much the result moves when the questions fall into other folds.
 FOLD_SEEDS = RANDOM_SEED + np.arange(5)
@@ -89,25 +101,30 @@ SHOWN = "A, random forest"
 
 
 def method_a_scores(development: pd.DataFrame, fit, layout: str, folds) -> pd.DataFrame:
-    """Held-out scores of method A, trained once or once per LLM."""
+    """Held-out scores of method A in one of the ``LAYOUTS``."""
     predict = predict_action_scores
     if layout == "per LLM":
         fit = partial(fit_per_llm, fit)
         predict = partial(predict_per_llm, predict_action_scores)
+    if layout == "left out":
+        folds = leave_one_llm_out(development, folds)
     held_out, _ = cross_validate(development, fit, predict, folds)
     return held_out
 
 
 def rule_policy(development: pd.DataFrame, layout: str, folds) -> pd.Series:
-    """Held-out picks of the simple rule, with one threshold or one per LLM.
+    """Held-out picks of the simple rule in one of the ``LAYOUTS``.
 
-    Every threshold is chosen on the training part of its fold only.
+    Every threshold is chosen on the training part of its fold only. Left
+    out, that part has no rows of the LLM the threshold is used for.
     """
+    if layout == "left out":
+        folds = leave_one_llm_out(development, folds)
     policies = []
     for train_positions, check_positions in folds:
         train = development.iloc[train_positions]
         check = development.iloc[check_positions]
-        if layout == "shared":
+        if layout != "per LLM":
             policies.append(threshold_router(check, choose_threshold(train)))
             continue
         for llm, rows in check.groupby("model"):
@@ -142,7 +159,7 @@ def only(policy: pd.Series, llm: str | None) -> pd.Series:
 
 
 def per_llm_table(development: pd.DataFrame, runs: list[dict]) -> pd.DataFrame:
-    """Brier and cost per LLM and router, and the change from one per LLM.
+    """Brier and cost per LLM, router and layout, and the change from shared.
 
     ``runs`` holds the policies of every fold seed, the first one first.
     """
@@ -161,7 +178,7 @@ def per_llm_table(development: pd.DataFrame, runs: list[dict]) -> pd.DataFrame:
             key = f"{router}|{layout}"
             row = {"llm": label, "router": router, "layout": layout}
             row.update(estimates.loc[key])
-            if layout == "per LLM":
+            if layout != "shared":
                 shared = f"{router}|shared"
                 diff = draws[key, "brier"] - draws[shared, "brier"]
                 by_seed = [
@@ -180,7 +197,11 @@ def per_llm_table(development: pd.DataFrame, runs: list[dict]) -> pd.DataFrame:
 
 def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
     """One cost-quality panel per LLM, plus one for all LLMs together."""
-    colors = {"shared": OTHER_COLORS[1], "per LLM": OTHER_COLORS[2]}
+    colors = {
+        "shared": OTHER_COLORS[1],
+        "per LLM": OTHER_COLORS[2],
+        "left out": OTHER_COLORS[3],
+    }
     with plt.rc_context(STYLE):
         fig, axes = plt.subplots(2, 3, figsize=(7.0, 4.8), layout="constrained")
         for ax, llm in zip(axes.flat, [*MODELS, None], strict=True):
@@ -211,12 +232,14 @@ def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
             ax.set_ylabel("Mean Brier")
         handles, labels = axes.flat[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=4, frameon=False)
-        fig.suptitle("A router per LLM is no better overall, held-out folds")
+        fig.suptitle(
+            "Routers shared, per LLM, or trained without the LLM, held-out folds"
+        )
     return fig
 
 
 def main() -> None:
-    """Cross-validate both layouts on every fold seed, then write table and figure."""
+    """Cross-validate every layout on every fold seed, then write table and figure."""
     development = select_split(load_core(), "train", "validation")
     runs, first_scores = [], None
     for seed in FOLD_SEEDS:
@@ -229,8 +252,9 @@ def main() -> None:
     table = per_llm_table(development, runs)
     RESULTS_DIR.mkdir(exist_ok=True)
     table.to_csv(RESULTS_DIR / "per_llm.csv", index=False)
-    shown = table[table["layout"] == "per LLM"].set_index(["llm", "router"])
-    print("\nBrier per LLM minus shared, held-out, lam=0:")
+    shown = table[table["layout"].isin(["per LLM", "left out"])]
+    shown = shown.set_index(["llm", "router", "layout"])
+    print("\nBrier minus shared, held-out, lam=0:")
     print(
         shown[
             [
