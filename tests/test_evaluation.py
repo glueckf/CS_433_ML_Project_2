@@ -7,6 +7,7 @@ from mlproject.data import ACTIONS, DIRECT_ACTION
 from mlproject.evaluation import (
     best_within_budget,
     bootstrap_draws,
+    bootstrap_group_means,
     bootstrap_metric_draws,
     chosen_rows,
     evaluate_policy,
@@ -127,6 +128,40 @@ def test_generic_bootstrap_handles_market_and_action_shares(
     assert estimates.loc["market", "brier"] == pytest.approx(0.25)
     assert (draws["market", "cost"] == 0.0).all()
     assert summary.loc[("market", "brier"), "diff_low"] > 0.0
+
+
+def test_group_means_resample_whole_questions() -> None:
+    # Question q1 has two rows in group "a" and one in "b". Every resample
+    # keeps or drops all of them together.
+    rows = pd.DataFrame(
+        {
+            "question_id": ["q1", "q1", "q1", "q2", "q3"],
+            "group": ["a", "a", "b", "b", "a"],
+            "gain": [1.0, 1.0, 5.0, 3.0, 0.0],
+        }
+    )
+    table = bootstrap_group_means(rows, by="group", metrics=["gain"], n_boot=500)
+    assert list(table.index) == ["a", "b"]
+    assert table.loc["a", "n"] == 3
+    assert table.loc["a", "gain"] == pytest.approx(2 / 3)
+    assert table.loc["b", "gain"] == pytest.approx(4.0)
+    # Group "a" averages q1 (1, 1) and q3 (0): its range spans 0 to 1.
+    assert table.loc["a", "gain_low"] == pytest.approx(0.0)
+    assert table.loc["a", "gain_high"] == pytest.approx(1.0)
+    assert table.loc["b", "gain_low"] == pytest.approx(3.0)
+    assert table.loc["b", "gain_high"] == pytest.approx(5.0)
+
+
+def test_group_means_keep_category_order() -> None:
+    rows = pd.DataFrame(
+        {
+            "question_id": ["q1", "q2", "q3"],
+            "bin": pd.Categorical(["high", "low", "high"], ["low", "high"]),
+            "gain": [1.0, 2.0, 3.0],
+        }
+    )
+    table = bootstrap_group_means(rows, by="bin", metrics=["gain"], n_boot=50)
+    assert list(table.index) == ["low", "high"]
 
 
 def test_best_within_budget_picks_lowest_affordable_brier() -> None:
