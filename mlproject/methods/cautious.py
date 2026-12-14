@@ -96,7 +96,7 @@ def cautious_scores_grid(
     Each refit trains on a full sample of question IDs drawn with replacement;
     all model/action rows for a question stay together. For every candidate row,
     the gain is paired with that refit's direct prediction. A lower gain
-    percentile is then subtracted from the mean predicted Brier, while cost is
+    percentile is subtracted from the mean direct prediction, while cost is
     averaged across refits and remains available to the usual cost-penalty
     selector.
 
@@ -164,7 +164,8 @@ def cautious_scores_grid(
     results = {}
     for quantile in quantiles:
         conservative_gain = np.quantile(gain_matrix, quantile, axis=0)
-        conservative_brier = np.clip(stack_brier.mean(axis=0) - conservative_gain, 0, 1)
+        mean_direct_brier = stack_brier.mean(axis=0) + gain_matrix.mean(axis=0)
+        conservative_brier = np.clip(mean_direct_brier - conservative_gain, 0, 1)
         results[quantile] = pd.DataFrame(
             {
                 **{key: reference[key].to_numpy() for key in CONTEXT_KEYS},

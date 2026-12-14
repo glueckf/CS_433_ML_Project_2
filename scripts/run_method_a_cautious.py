@@ -10,7 +10,6 @@ ranges. Run from the repository root with ``python -m scripts.run_method_a_cauti
 
 from __future__ import annotations
 
-import itertools
 from functools import partial
 
 import numpy as np
@@ -36,7 +35,6 @@ from mlproject.evaluation import (
 from mlproject.methods import (
     cautious_scores,
     cautious_scores_grid,
-    fit_outcome_models,
     predict_action_scores,
 )
 from mlproject.plotting import (
@@ -45,18 +43,18 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
-from mlproject.validation import cross_validate, question_folds
+from mlproject.validation import question_folds
 from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
 from scripts.run_method_a import (
     LAMBDAS,
     RESULTS_DIR,
-    SIZE_SETTING,
     SIZES,
     bootstrap_table,
-    brier_error,
+    choose_lambdas,
     choose_variants,
+    cross_validation_table,
+    fit_variant,
     in_range,
-    size_of,
     variant_name,
 )
 
@@ -66,82 +64,14 @@ N_CAUTION_BOOT = 30
 N_VALIDATION_BOOT = 100
 
 
-def fit_selected_variant(variant: pd.Series, train: pd.DataFrame):
-    """Fit one selected Method A candidate with its cross-validated settings."""
-    settings = {SIZE_SETTING[variant["estimator"]]: size_of(variant)}
-    return fit_outcome_models(
-        train,
-        estimator=variant["estimator"],
-        new_features=bool(variant["new_features"]),
-        per_option=bool(variant["per_option"]),
-        settings=settings,
+def variant_label(variant: pd.Series) -> str:
+    """Describe the selected model configuration for progress messages."""
+    return (
+        f"{variant['estimator']} / "
+        f"{'new features' if variant['new_features'] else 'CSV features'} / "
+        f"{'per-option' if variant['per_option'] else 'shared'} / "
+        f"size={variant['size']}"
     )
-
-
-def method_a_cv_subset(development: pd.DataFrame) -> pd.DataFrame:
-    """Cross-validate only the approved Random Forest and Gradient Boosting models."""
-    folds = question_folds(development)
-    rows = []
-    for estimator, new_features, per_option in itertools.product(
-        CAUTIOUS_ESTIMATORS, (False, True), (False, True)
-    ):
-        for size in SIZES[estimator]:
-            variant = pd.Series(
-                {
-                    "estimator": estimator,
-                    "new_features": new_features,
-                    "per_option": per_option,
-                    "size": size,
-                }
-            )
-            print(
-                f"Selecting {estimator}, "
-                f"{'new features' if new_features else 'CSV features'}, "
-                f"{'per-option' if per_option else 'shared'}, size={size}: "
-                "five CV folds",
-                flush=True,
-            )
-            held_out, in_sample = cross_validate(
-                development,
-                partial(fit_selected_variant, variant),
-                predict_action_scores,
-                folds,
-            )
-            policy = evaluate_policy(development, select_actions(held_out, lam=0))
-            rows.append(
-                {
-                    **variant.to_dict(),
-                    "train_error": brier_error(in_sample, development),
-                    "held_out_error": brier_error(held_out, development),
-                    "held_out_brier_lam0": policy["brier"],
-                    "held_out_cost_lam0": policy["cost"],
-                }
-            )
-            print(
-                f"  completed {estimator}, size={size}: "
-                f"held-out MSE={rows[-1]['held_out_error']:.4f}",
-                flush=True,
-            )
-    return pd.DataFrame(rows)
-
-
-def choose_ordinary_lambdas(
-    development: pd.DataFrame,
-    variant: pd.Series,
-    budgets: dict[str, float],
-) -> dict[str, float]:
-    """Choose ordinary Method A cost penalties using five folds."""
-    held_out, _ = cross_validate(
-        development,
-        partial(fit_selected_variant, variant),
-        predict_action_scores,
-        question_folds(development),
-    )
-    curve = frontier(development, held_out, LAMBDAS)
-    return {
-        name: float(best_within_budget(curve, budget).name)
-        for name, budget in budgets.items()
-    }
 
 
 def choose_cautious_settings(
@@ -154,20 +84,17 @@ def choose_cautious_settings(
     Each fold reuses its bootstrap refits across all gain percentiles. For each
     percentile, cross-validation chooses a cost penalty at each spending
     budget; the percentile with the lowest average held-out Brier across those
-    budgets is kept. Validation outcomes do not enter this choice.
+    budgets is kept. The folds use the development set (train plus validation),
+    following Method A's convention; these are not an independent validation
+    check.
     """
     folds = question_folds(development)
     scores_by_quantile = {quantile: [] for quantile in CAUTIOUS_QUANTILES}
-    fit = partial(fit_selected_variant, variant)
+    fit = partial(fit_variant, variant)
     for fold, (train_positions, check_positions) in enumerate(folds):
         train = development.iloc[train_positions]
         check = development.iloc[check_positions]
-        label = (
-            f"{variant['estimator']} / "
-            f"{'new features' if variant['new_features'] else 'CSV features'} / "
-            f"{'per-option' if variant['per_option'] else 'shared'} / "
-            f"size={variant['size']}"
-        )
+        label = variant_label(variant)
         print(
             f"[CV fold {fold + 1}/{len(folds)}] {label}; fitting "
             f"{N_CAUTION_BOOT} question-bootstrap models for "
@@ -245,18 +172,11 @@ def validation_report(core: pd.DataFrame, variants: pd.DataFrame) -> None:
     for _, variant in variants.iterrows():
         name = variant_name(variant)
         tag = variant["estimator"]
-        label = (
-            f"{tag} / "
-            f"{'new features' if variant['new_features'] else 'CSV features'} / "
-            f"{'per-option' if variant['per_option'] else 'shared'} / "
-            f"size={variant['size']}"
-        )
+        label = variant_label(variant)
         print(f"\n[{tag}] Refitting ordinary Method A model: {label}")
-        ordinary_scores = predict_action_scores(
-            fit_selected_variant(variant, train), validation
-        )
+        ordinary_scores = predict_action_scores(fit_variant(variant, train), validation)
         print(f"[{tag}] Choosing ordinary cost penalties with five-fold CV")
-        ordinary_lambdas = choose_ordinary_lambdas(development, variant, budgets)
+        ordinary_lambdas = choose_lambdas(development, variant, budgets)
 
         quantile, cautious_lambdas = choose_cautious_settings(
             development, variant, budgets
@@ -278,7 +198,7 @@ def validation_report(core: pd.DataFrame, variants: pd.DataFrame) -> None:
         cautious_validation = cautious_scores(
             train,
             validation,
-            partial(fit_selected_variant, variant),
+            partial(fit_variant, variant),
             predict_action_scores,
             n_boot=N_VALIDATION_BOOT,
             gain_quantile=quantile,
@@ -399,19 +319,14 @@ def main() -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     method_a_cv = RESULTS_DIR / "method_a_cv.csv"
     if method_a_cv.exists():
-        # The cautious wrapper changes the uncertainty rule, not the underlying
-        # Method A model search. Reuse the ordinary Method A CV table when it
-        # has already been produced.
         print(f"Reusing Method A model selection from {method_a_cv}")
-        cv_table = pd.read_csv(method_a_cv)
-        required = {
-            "estimator",
-            "new_features",
-            "per_option",
-            "size",
-            "held_out_error",
-        }
-        # Ignore cached candidates outside the two approved estimator families.
+        cached = pd.read_csv(method_a_cv)
+        required = {"estimator", "new_features", "per_option", "size", "held_out_error"}
+        cv_table = (
+            cached.loc[cached["estimator"].isin(CAUTIOUS_ESTIMATORS)]
+            if required.issubset(cached.columns)
+            else cached.iloc[0:0]
+        )
         expected = {
             (estimator, features, per_option, size)
             for estimator in CAUTIOUS_ESTIMATORS
@@ -419,44 +334,31 @@ def main() -> None:
             for per_option in (False, True)
             for size in SIZES[estimator]
         }
-        if required.issubset(cv_table.columns):
-            compatible_rows = cv_table.loc[
-                cv_table["estimator"].isin(CAUTIOUS_ESTIMATORS)
-                & cv_table.apply(
-                    lambda row: row["size"] in SIZES.get(row["estimator"], []),
-                    axis=1,
-                )
-            ]
-            observed = {
+        observed = (
+            {
                 (row.estimator, row.new_features, row.per_option, row.size)
-                for row in compatible_rows[
+                for row in cv_table[
                     ["estimator", "new_features", "per_option", "size"]
                 ].itertuples(index=False)
             }
-        else:
-            compatible_rows = cv_table.iloc[0:0]
-            observed = set()
-        compatible = expected.issubset(observed)
-        if compatible:
-            if len(compatible_rows) != len(cv_table):
-                print(
-                    "Ignoring cached candidates unsupported by this checkout; "
-                    "reusing its complete CV results for supported models."
-                )
-            cv_table = compatible_rows
-        else:
-            print(
-                "Cached CV table is missing Random Forest or Gradient Boosting "
-                "settings; computing CV for those two models only."
+            if required.issubset(cached.columns)
+            else set()
+        )
+        if not expected.issubset(observed):
+            print("Cached CV table is incomplete; computing the two estimators.")
+            # Reuse Method A's CV implementation while limiting the work to
+            # the estimator families used by cautious routing.
+            cv_table = cross_validation_table(
+                development, estimators=CAUTIOUS_ESTIMATORS
             )
-            cv_table = method_a_cv_subset(development)
             cv_table.to_csv(RESULTS_DIR / "method_a_cautious_cv.csv", index=False)
     else:
         print(
             "Method A CV results not found; selecting settings for Random Forest "
             "and Gradient Boosting only."
         )
-        cv_table = method_a_cv_subset(development)
+        # No full Method A cache exists, so compute only the two needed families.
+        cv_table = cross_validation_table(development, estimators=CAUTIOUS_ESTIMATORS)
         cv_table.to_csv(RESULTS_DIR / "method_a_cautious_cv.csv", index=False)
 
     cv_table = cv_table[cv_table["estimator"].isin(CAUTIOUS_ESTIMATORS)]
@@ -466,9 +368,8 @@ def main() -> None:
         chosen_variants.groupby("estimator")["held_out_error"].idxmin()
     ].reset_index(drop=True)
     print(
-        "The existing method_a_validation.csv contains validation scores, not the "
-        "training settings needed to refit a model. CV selects the settings so the "
-        "validation questions remain an independent check."
+        "Model settings use cross-validation on train plus validation; the "
+        "validation results are therefore not an independent held-out check."
     )
     print("Models selected by cross-validation (one best configuration per model):")
     for _, variant in chosen_by_estimator.iterrows():
