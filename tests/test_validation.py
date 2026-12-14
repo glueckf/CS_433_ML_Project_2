@@ -2,7 +2,7 @@ import pandas as pd
 
 from mlproject.data import CONTEXT_KEYS, select_split
 from mlproject.methods import fit_outcome_models, predict_action_scores
-from mlproject.validation import cross_validate, question_folds
+from mlproject.validation import cross_validate, question_folds, subsample_folds
 
 
 def test_every_question_lies_in_exactly_one_fold(toy_core: pd.DataFrame) -> None:
@@ -40,3 +40,20 @@ def test_cross_validation_scores_every_row_once_from_a_model_without_it(
             not set(held_out.loc[held_out["fold"] == fold, "question_id"]) & questions
         )
         assert set(in_sample.loc[in_sample["fold"] == fold, "question_id"]) == questions
+
+
+def test_subsampling_keeps_whole_training_questions_and_every_held_out_row(
+    toy_core: pd.DataFrame,
+) -> None:
+    dev = select_split(toy_core, "train", "validation")
+    folds = question_folds(dev, n_splits=3)
+    smaller = subsample_folds(dev, folds, fraction=0.5, seed=0)
+
+    for (train_pos, val_pos), (small_train, small_val) in zip(
+        folds, smaller, strict=True
+    ):
+        assert list(small_val) == list(val_pos)
+        assert set(small_train) <= set(train_pos)
+        kept = set(dev.iloc[small_train]["question_id"])
+        assert len(kept) == 1  # half of the two training questions
+        assert len(small_train) == dev["question_id"].isin(kept).sum()
