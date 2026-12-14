@@ -30,12 +30,14 @@ class IncrementalModels:
     delta_cost: Pipeline
     estimator: str
     new_features: bool = False
+    market: bool = True
 
 
 def fit_incremental_models(
     train_df: pd.DataFrame,
     *,
     new_features: bool = False,
+    market: bool = True,
     estimator: str = "random_forest",
     seed: int = RANDOM_SEED,
     settings: dict | None = None,
@@ -46,6 +48,8 @@ def fit_incremental_models(
         train_df: Complete training data with each action once per context.
         new_features: Also give the models ``NEW_FEATURE_COLUMNS``, see
             ``features.py``.
+        market: Keep the market columns. ``False`` leaves out
+            ``MARKET_COLUMNS`` (see ``features.py``).
         estimator: Regressor factory name supported by ``make_regressor``.
         seed: Base random seed; each fitted model receives a distinct seed.
         settings: Overrides for the model's default settings, such as
@@ -93,9 +97,10 @@ def fit_incremental_models(
         delta_cost=make_regressor(estimator, seed=seed + 2, **(settings or {})),
         estimator=estimator,
         new_features=new_features,
+        market=market,
     )
-    direct_x = build_option_features(direct, new_features=new_features)
-    routed_x = build_option_features(routed, new_features=new_features)
+    direct_x = build_option_features(direct, new_features=new_features, market=market)
+    routed_x = build_option_features(routed, new_features=new_features, market=market)
     models.direct_brier.fit(direct_x, direct["brier"].to_numpy())
     models.delta_brier.fit(routed_x, paired["delta_brier"].to_numpy())
     models.delta_cost.fit(routed_x, paired["delta_cost"].to_numpy())
@@ -134,7 +139,9 @@ def predict_incremental_scores(
     baseline = pd.DataFrame(
         {
             "brier": models.direct_brier.predict(
-                build_option_features(direct, new_features=models.new_features)
+                build_option_features(
+                    direct, new_features=models.new_features, market=models.market
+                )
             ),
             # Direct execution happens before routing, so its realized cost is
             # known at decision time and does not need to be estimated.
@@ -151,7 +158,9 @@ def predict_incremental_scores(
     delta_brier, delta_cost = np.zeros(len(df)), np.zeros(len(df))
     if routed_mask.any():
         routed_x = build_option_features(
-            df.loc[routed_mask], new_features=models.new_features
+            df.loc[routed_mask],
+            new_features=models.new_features,
+            market=models.market,
         )
         delta_brier[routed_mask] = models.delta_brier.predict(routed_x)
         delta_cost[routed_mask] = models.delta_cost.predict(routed_x)
