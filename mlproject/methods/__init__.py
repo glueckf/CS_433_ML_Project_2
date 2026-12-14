@@ -6,7 +6,8 @@
 * ``pairwise.py``, method C: for every pair of options, predict which one is
   better.
 * ``best_option.py``, method D: predict the best option directly.
-* ``common.py``: the input checks and the score table all four share.
+* ``common.py``: the input checks and the score table all four share, and
+  ``fit_per_llm`` and ``predict_per_llm`` to train any method once per LLM.
 
 Every method has a ``fit_*`` function that trains on train or validation rows
 (never test) and a ``predict_*`` function that scores other rows. Every
@@ -27,11 +28,12 @@ Methods C and D only rank the options. Their cost column is 0, so pick with
 
 from mlproject.methods.best_option import (
     CostSensitiveModels,
+    best_option_labels,
     fit_cost_sensitive_classifier,
     predict_cost_sensitive_scores,
 )
 from mlproject.methods.cautious import cautious_scores, cautious_scores_grid
-from mlproject.methods.common import SCORE_COLUMNS
+from mlproject.methods.common import SCORE_COLUMNS, fit_per_llm, predict_per_llm
 from mlproject.methods.incremental import (
     IncrementalModels,
     fit_incremental_models,
@@ -45,6 +47,7 @@ from mlproject.methods.outcome import (
 from mlproject.methods.pairwise import (
     PairwiseModels,
     fit_pairwise_models,
+    predict_pair_probabilities,
     predict_pairwise_scores,
 )
 
@@ -56,12 +59,16 @@ __all__ = [
     "IncrementalModels",
     "OutcomeModels",
     "PairwiseModels",
+    "best_option_labels",
     "fit_cost_sensitive_classifier",
     "fit_incremental_models",
     "fit_outcome_models",
     "fit_pairwise_models",
+    "fit_per_llm",
     "predict_action_scores",
     "predict_cost_sensitive_scores",
     "predict_incremental_scores",
+    "predict_pair_probabilities",
     "predict_pairwise_scores",
+    "predict_per_llm",
 ]
