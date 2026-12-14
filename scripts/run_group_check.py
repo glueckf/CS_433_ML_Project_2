@@ -4,7 +4,7 @@ The ethics section asks whether saving money hurts one group of questions.
 For every platform and every LLM, this script compares the simple rule's
 picks with two fixed options: always D3, the best fixed option on the 185
 train and validation questions, and always direct. It uses the rule's
-out-of-fold picks, because validation has no INFER question and only 34
+out-of-fold picks, because validation has only 2 INFER questions and 34
 questions in total. Ranges come from resampling whole questions.
 
 Run from the repository root with ``python -m scripts.run_group_check``.
