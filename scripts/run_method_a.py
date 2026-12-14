@@ -53,10 +53,11 @@ from mlproject.evaluation import (
 from mlproject.methods import fit_outcome_models, predict_action_scores
 from mlproject.plotting import (
     ACTION_LABELS,
+    DOUBLE_COLUMN,
     OTHER_COLORS,
     REFERENCE_COLOR,
-    SINGLE_COLUMN,
     STYLE,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -180,7 +181,7 @@ def plot_fit_check(
         fig, axes = plt.subplots(
             nrows,
             ncols,
-            figsize=(SINGLE_COLUMN * ncols, 2.4 * nrows),
+            figsize=(DOUBLE_COLUMN, 2.2 * nrows),
             sharey=True,
             layout="constrained",
         )
@@ -381,18 +382,19 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
         curves={"simple rule": rule_curve, **shown, "oracle (hindsight)": oracle},
         points={
             **fixed,
-            "simple rule, threshold from train": evaluate_policy(validation, rule),
+            "simple rule, train threshold": evaluate_policy(validation, rule),
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "simple rule, threshold from train": {
+            "simple rule, train threshold": {
                 "color": OTHER_COLORS[0],
                 "marker": "*",
                 "markersize": 9,
                 "markeredgecolor": "white",
             },
         },
+        ylim=VALIDATION_YLIM,
     )
     path = save_figure(ax.figure, "frontier_method_a")
     print(f"Wrote {path} and .png")

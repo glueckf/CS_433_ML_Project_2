@@ -51,8 +51,11 @@ from mlproject.evaluation import (
 from mlproject.methods import fit_incremental_models, predict_incremental_scores
 from mlproject.plotting import (
     ACTION_LABELS,
+    DOUBLE_COLUMN,
     OTHER_COLORS,
     REFERENCE_COLOR,
+    STYLE,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -272,14 +275,16 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
     The figure is a compact overfitting diagnostic; the CV CSV retains the full
     candidate search.
     """
+    # The shared style sets one font size for all report figures.
+    plt.rcParams.update(STYLE)
     fit_check = cv_metrics.loc[cv_metrics["lam"] == lam].copy()
     fit_check["train_loss"] = fit_check["train_brier"] + lam * fit_check["train_cost"]
     fit_check["cv_loss"] = fit_check["cv_brier"] + lam * fit_check["cv_cost"]
-    fit_figure, fit_axes = plt.subplots(1, 3, figsize=(13.0, 5.0), sharey=True)
+    fit_figure, fit_axes = plt.subplots(1, 3, figsize=(DOUBLE_COLUMN, 3.6), sharey=True)
     family_names = {
-        "gradient_boosting": "Gradient Boosting",
-        "random_forest": "Random Forest",
-        "ridge": "Ridge",
+        "gradient_boosting": "gradient boosting",
+        "random_forest": "random forest",
+        "ridge": "ridge",
     }
     family_colors = {
         "gradient_boosting": OTHER_COLORS[2],
@@ -336,7 +341,7 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
             label="pooled out-of-fold CV",
             color=color,
         )
-        fit_ax.set_xticks(family_x, family_labels, fontsize=6.5)
+        fit_ax.set_xticks(family_x, family_labels)
         fit_ax.set_title(family_names[estimator])
         fit_ax.grid(axis="y", color="#e5e5e5", linewidth=0.6)
 
@@ -404,21 +409,12 @@ def plot_method_b_frontier(
         }
     )
     method_points = {f"B, λ = {lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas}
-    method_styles = {}
-    method_colors = {}
-    markers = ("*", "X")
-    for index, lam in enumerate(bootstrap_lambdas):
-        label = f"B, λ = {lam:g}"
-        color = OTHER_COLORS[2 + index % max(1, len(OTHER_COLORS) - 2)]
-        method_colors[lam] = color
-        method_styles[label] = {
-            "color": color,
-            "marker": markers[index % len(markers)],
-            "markersize": 10,
-            "markeredgecolor": "black",
-            "markeredgewidth": 1.3,
-            "zorder": 5,
-        }
+    # Same template as the other frontiers: plain points, no error bars. The
+    # bootstrap ranges are in the validation table.
+    method_styles = {
+        label: {"color": OTHER_COLORS[2 + index], "marker": "D"}
+        for index, label in enumerate(method_points)
+    }
     ax = plot_frontier(
         curves={
             "B": val_curve,
@@ -428,7 +424,7 @@ def plot_method_b_frontier(
         points={
             **fixed_points,
             **method_points,
-            "simple rule, train setting": rule_point,
+            "simple rule, train threshold": rule_point,
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
@@ -436,33 +432,11 @@ def plot_method_b_frontier(
             "B": {"color": OTHER_COLORS[1]},
             "simple rule": {"color": OTHER_COLORS[0]},
             **method_styles,
-            "simple rule, train setting": {"color": OTHER_COLORS[0], "marker": "*"},
+            "simple rule, train threshold": {"color": OTHER_COLORS[0], "marker": "*"},
         },
+        ylim=VALIDATION_YLIM,
     )
 
-    # Draw paired bootstrap uncertainty around the two reported operating points.
-    for lam in bootstrap_lambdas:
-        name = f"method B lambda={lam:g}"
-        interval_brier = bootstrap.loc[(name, "brier")]
-        interval_cost = bootstrap.loc[(name, "cost")]
-        point = val_curve.loc[lam]
-        ax.errorbar(
-            point["cost"],
-            point["brier"],
-            xerr=[
-                [point["cost"] - interval_cost["ci_low"]],
-                [interval_cost["ci_high"] - point["cost"]],
-            ],
-            yerr=[
-                [point["brier"] - interval_brier["ci_low"]],
-                [interval_brier["ci_high"] - point["brier"]],
-            ],
-            color=method_colors[lam],
-            capsize=3,
-            linewidth=1.1,
-            zorder=4,
-            label="_nolegend_",
-        )
     return save_figure(ax.figure, "frontier_method_b")
 
 

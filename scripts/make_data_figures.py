@@ -41,6 +41,7 @@ from mlproject.plotting import (
     GAIN_LABEL,
     OTHER_COLORS,
     REFERENCE_COLOR,
+    SINGLE_COLUMN,
     STYLE,
     save_figure,
 )
@@ -64,9 +65,8 @@ def plot_cost_quality_by_model(dev: pd.DataFrame) -> None:
     brier = mean_by_action(dev, "model", "brier")
     cost = mean_by_action(dev, "model", "agent_cost")
 
-    # Wider than one column: the five lines need horizontal room, and the
-    # legend sits to the right of the plot.
-    fig, ax = plt.subplots(figsize=(5.2, 3.0))
+    # One column wide, like it is printed. The legend sits below the plot.
+    fig, ax = plt.subplots(figsize=(SINGLE_COLUMN, 3.0))
     for color, model in zip(MODEL_COLORS, brier.index, strict=True):
         # Three points per model, cheapest (direct) first, joined by a line.
         ax.plot(cost.loc[model], brier.loc[model], marker="o", color=color, label=model)
@@ -87,16 +87,14 @@ def plot_cost_quality_by_model(dev: pd.DataFrame) -> None:
     ax.minorticks_off()
     ax.set_xlabel("Mean cost per context (log scale)")
     ax.set_ylabel(BRIER_LABEL)
-    # Outside the plot on the right, so it never covers a line. The title
-    # explains the markers: each line goes from direct (hollow) to D=3.
+    # Below the plot, so it never covers a line. The title explains the
+    # markers: each line goes from direct (hollow) to D3.
     ax.legend(
-        title="Base model\n○ direct → ● D2 → ● D3",
-        title_fontsize=7,
+        title="Base model: ○ direct → ● D2 → ● D3",
         frameon=False,
-        loc="center left",
-        bbox_to_anchor=(1.02, 0.5),
-        alignment="left",
-        labelspacing=0.6,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.2),
+        ncols=3,
     )
     save(fig, "data_cost_quality_by_model")
 

@@ -49,10 +49,10 @@ from mlproject.evaluation import (
 from mlproject.methods import predict_action_scores, predict_pairwise_scores
 from mlproject.plotting import (
     ACTION_COLORS,
+    DOUBLE_COLUMN,
     GAIN_LABEL,
     OTHER_COLORS,
     REFERENCE_COLOR,
-    SINGLE_COLUMN,
     STYLE,
     save_figure,
 )
@@ -148,22 +148,16 @@ def draw_groups(
                 label=label,
                 **styles.get(label, {}),
             )
-        # Bins get the number of contexts below their label. Names are longer,
-        # so they are tilted and get the number next to them.
+        # Every label is tilted and carries its number of contexts, so bins
+        # and names never run into each other at print size.
         counts = next(iter(results.values())).loc[grouping, "n"]
-        if grouping in BIN_EDGES:
-            ax.set_xticks(
-                np.arange(len(counts)),
-                [f"{group}\n({n})" for group, n in counts.items()],
-            )
-        else:
-            ax.set_xticks(
-                np.arange(len(counts)),
-                [f"{group} ({n})" for group, n in counts.items()],
-                rotation=30,
-                ha="right",
-                rotation_mode="anchor",
-            )
+        ax.set_xticks(
+            np.arange(len(counts)),
+            [f"{group} ({n})" for group, n in counts.items()],
+            rotation=30,
+            ha="right",
+            rotation_mode="anchor",
+        )
         ax.set_title(GROUPINGS[grouping])
         ax.grid(axis="x", visible=False)
 
@@ -176,7 +170,7 @@ def plot_gains(gains: pd.DataFrame) -> plt.Figure:
         fig, axes = plt.subplots(
             1,
             len(GROUPINGS),
-            figsize=(SINGLE_COLUMN * 2.1, 2.3),
+            figsize=(DOUBLE_COLUMN, 2.3),
             sharey=True,
             layout="constrained",
         )
@@ -320,7 +314,7 @@ def plot_picks(picks: pd.DataFrame) -> plt.Figure:
         fig, axes = plt.subplots(
             2,
             len(GROUPINGS),
-            figsize=(SINGLE_COLUMN * 2.1, 4.2),
+            figsize=(DOUBLE_COLUMN, 4.2),
             sharex="col",
             sharey="row",
             layout="constrained",

@@ -40,6 +40,7 @@ from mlproject.methods import (
 from mlproject.plotting import (
     ACTION_LABELS,
     REFERENCE_COLOR,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -302,10 +303,11 @@ def validation_report(core: pd.DataFrame, variants: pd.DataFrame) -> None:
         },
         points={
             **fixed_points,
-            "simple rule, threshold from train": evaluate_policy(validation, rule),
+            "simple rule, train threshold": evaluate_policy(validation, rule),
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={"oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"}},
+        ylim=VALIDATION_YLIM,
     )
     path = save_figure(ax.figure, "frontier_method_a_cautious")
     print(f"Wrote {path} and .png")
