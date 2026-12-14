@@ -75,6 +75,12 @@ METHOD_A = {
         per_option=True,
         settings={"min_samples_leaf": 10},
     ),
+    "A, gradient boosting": partial(
+        fit_outcome_models,
+        estimator="gradient_boosting",
+        per_option=True,
+        settings={"max_depth": 2},
+    ),
 }
 LAYOUTS = ("shared", "per LLM")
 # The first seed gives the table's estimates and the figure. The others only
