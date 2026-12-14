@@ -100,8 +100,12 @@ def brier_error(scores: pd.DataFrame, df: pd.DataFrame) -> float:
     return float(squared.groupby(rows["fold"]).mean().mean())
 
 
-def cross_validation_table(development: pd.DataFrame) -> pd.DataFrame:
-    """Cross-validate every variant and model size of method A.
+def cross_validation_table(
+    development: pd.DataFrame, estimators: tuple[str, ...] | None = None
+) -> pd.DataFrame:
+    """Cross-validate every variant and size for selected Method A estimators.
+
+    If ``estimators`` is omitted, cross-validate every estimator family.
 
     Returns:
         One row per variant and size with the training and held-out error of
@@ -110,8 +114,11 @@ def cross_validation_table(development: pd.DataFrame) -> pd.DataFrame:
     """
     folds = question_folds(development)
     rows = []
+    # Keep the full Method A search as the default; callers such as cautious
+    # routing can reuse this implementation for only their approved models.
+    estimators = tuple(SIZES) if estimators is None else estimators
     for estimator, new_features, per_option in itertools.product(
-        SIZES, (False, True), (False, True)
+        estimators, (False, True), (False, True)
     ):
         for size in SIZES[estimator]:
             fit = partial(
