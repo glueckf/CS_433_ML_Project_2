@@ -71,7 +71,7 @@ GROUPINGS = {
     "direct_uncertainty": "Direct forecast uncertainty",
     "direct_market_disagreement": "Distance to market",
     "source": "Platform",
-    "model": "Model",
+    "model": "Base model",
 }
 ROUTED = ACTIONS[1:]
 SHORT = {"routed_D2_T2": "D2", "routed_D3_T2": "D3"}

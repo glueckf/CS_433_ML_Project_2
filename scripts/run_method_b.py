@@ -298,32 +298,10 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
         # Show the four best candidates per family; the CSV keeps every candidate.
         family = fit_check[fit_check["estimator"] == estimator].nsmallest(4, "cv_loss")
         family_x = np.arange(len(family))
-        family_labels = []
-        for row in family.itertuples():
-            label = row.candidate
-            # Spelled out, one setting per line, so the ticks read without a key.
-            if estimator == "gradient_boosting":
-                label = label.removeprefix("gradient boosting ")
-                label = (
-                    label.replace("depth=", "depth ")
-                    .replace(" leaf=", "\nleaf ")
-                    .replace(" trees=", "\n")
-                    .replace(" lr=", " trees\nrate ")
-                    .replace(" raw baseline", "")
-                )
-            elif estimator == "random_forest":
-                label = label.removeprefix("random forest ")
-                label = (
-                    label.replace("leaf=", "leaf ")
-                    .replace(" max_features=", "\nfeatures ")
-                    .replace(" depth=none", "\nno depth limit")
-                    .replace(" depth=", "\ndepth ")
-                )
-            else:
-                label = label.replace("ridge alpha=", "α = ")
-
-            label += "\nengineered" if row.new_features else "\nbase features"
-            family_labels.append(label)
+        # Ranks instead of settings: the settings of all candidates do not fit
+        # under the ticks at print size. They are in results/method_b_cv.csv,
+        # and the chosen one is in the report's settings table.
+        family_labels = ["1st", "2nd", "3rd", "4th"][: len(family)]
 
         color = family_colors[estimator]
         fit_ax.plot(
@@ -347,9 +325,11 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
 
     # Keep one scale across operating points so their losses are comparable.
     fit_axes[0].set_ylabel(f"Brier + λ × cost loss (λ={lam:g})")
-    fit_axes[0].set_ylim(0.08, 0.16)
-    fit_axes[0].set_yticks((0.08, 0.10, 0.12, 0.14, 0.16))
-    fit_axes[1].set_xlabel("Four best candidates per family, ranked by CV loss")
+    fit_axes[0].set_ylim(0.04, 0.16)
+    fit_axes[0].set_yticks((0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16))
+    fit_axes[1].set_xlabel(
+        "Four best candidates per model type, by rank of their CV loss"
+    )
     fit_figure.legend(
         *fit_axes[0].get_legend_handles_labels(),
         loc="lower center",
