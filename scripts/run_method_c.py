@@ -80,6 +80,7 @@ from scripts.run_method_a import (
 # The one setting per model type that controls how flexible it is. The tree
 # gets more flexible as max_depth grows, the forest as min_samples_leaf falls.
 SIZE_SETTING = {"decision_tree": "max_depth", "random_forest": "min_samples_leaf"}
+SIZE_NAMES = {"decision_tree": "max. depth", "random_forest": "min. leaf size"}
 SIZES = {
     "decision_tree": [1, 2, 3, 4, 6, 8],
     "random_forest": [1, 3, 5, 10, 20, 50, 100],
@@ -232,8 +233,8 @@ def plot_fit_check(
                 ax.invert_xaxis()
             features = "+ new features" if best["new_features"] else "CSV features"
             ax.set_title(f"{estimator.replace('_', ' ')}, {features}")
-            ax.set_xlabel(f"{SIZE_SETTING[estimator]} (right = more flexible)")
-        axes[0].set_ylabel("Brier of the picked options")
+            ax.set_xlabel(f"{SIZE_NAMES[estimator]} (right = more flexible)")
+        axes[0].set_ylabel("Brier score of the picked actions")
         axes[0].legend(frameon=False)
     return fig
 

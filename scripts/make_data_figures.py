@@ -48,9 +48,7 @@ DOUBLE_COLUMN = 7.0
 # Colours, style and saving come from plotting.py, shared with every figure.
 # The labels differ on purpose: plotting.py names strategies ("always D=2"),
 # these figures show single actions.
-ACTION_LABELS = dict(
-    zip(ACTIONS, ("direct (D=0)", "routed D=2", "routed D=3"), strict=True)
-)
+ACTION_LABELS = dict(zip(ACTIONS, ("direct", "D2", "D3"), strict=True))
 # The five base models take the first five palette slots, in a fixed order.
 MODEL_COLORS = (*ACTION_COLORS.values(), *OTHER_COLORS[:2])
 
@@ -88,11 +86,11 @@ def plot_cost_quality_by_model(dev: pd.DataFrame) -> None:
     ax.set_xticks([0.001, 0.01, 0.1], ["$0.001", "$0.01", "$0.1"])
     ax.minorticks_off()
     ax.set_xlabel("Mean cost per context (log scale)")
-    ax.set_ylabel("Mean Brier (lower = better)")
+    ax.set_ylabel("Mean Brier score (lower is better)")
     # Outside the plot on the right, so it never covers a line. The title
     # explains the markers: each line goes from direct (hollow) to D=3.
     ax.legend(
-        title="Model\n○ direct → ● D=2 → ● D=3",
+        title="Base model\n○ direct → ● D2 → ● D3",
         title_fontsize=7,
         frameon=False,
         loc="center left",
@@ -149,7 +147,7 @@ def plot_brier_by_date(dev: pd.DataFrame) -> None:
     ]
     ax.set_xticks(list(positions), labels)
     ax.set_xlabel(f"Benchmark date ({dates[0]:%Y}–{dates[-1]:%y}), number of questions")
-    ax.set_ylabel("Mean Brier (lower = better)")
+    ax.set_ylabel("Mean Brier score (lower is better)")
     ax.legend(frameon=False, ncols=3, loc="upper left")
     save(fig, "data_brier_by_date")
 
@@ -185,12 +183,12 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
         by_source["direct_brier"],
         width,
         color=ACTION_COLORS[DIRECT_ACTION],
-        label="direct AI answer",
+        label="direct forecast",
         **bar_style,
     )
     left.set_xticks(list(x), by_source.index)
     left.set_ylim(0, 0.25)  # headroom for the legend above the bars
-    left.set_ylabel("Mean Brier (lower = better)")
+    left.set_ylabel("Mean Brier score (lower is better)")
     left.set_title("(a)", loc="left")
     left.legend(frameon=False, loc="upper left")
 
@@ -210,7 +208,7 @@ def plot_market_and_disagreement(dev: pd.DataFrame) -> None:
     # pd.cut makes the first bin start just below 0 (-0.001); show it as 0.
     bin_labels = [f"{max(b.left, 0):g}–{b.right:g}" for b in by_gap.index]
     right.set_xticks(list(x), bin_labels, fontsize=6.5)  # five labels, narrow panel
-    right.set_xlabel("Gap between AI and market, |p_direct − p_market|")
+    right.set_xlabel("Distance between direct forecast and market")
     right.set_ylabel("Brier change vs. direct (lower = better)")
     right.set_title("(b)", loc="left")
     right.legend(frameon=False)

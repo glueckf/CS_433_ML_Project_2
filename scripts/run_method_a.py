@@ -75,6 +75,13 @@ SIZE_SETTING = {
     "gradient_boosting": "max_depth",
     "mlp": "alpha",
 }
+# How the size settings read in the figures.
+SIZE_NAMES = {
+    "ridge": "penalty α",
+    "random_forest": "min. leaf size",
+    "gradient_boosting": "max. depth",
+    "mlp": "penalty α",
+}
 SIZES = {
     "ridge": [0.1, 1, 10, 100, 1_000, 10_000],
     "random_forest": [1, 3, 5, 10, 20, 50, 100],
@@ -214,7 +221,7 @@ def plot_fit_check(
             layout = "per option" if best["per_option"] else "shared"
             features = "+ new features" if best["new_features"] else "CSV features"
             ax.set_title(f"{estimator_label(estimator)}, {layout}, {features}")
-            ax.set_xlabel(f"{SIZE_SETTING[estimator]} (right = more flexible)")
+            ax.set_xlabel(f"{SIZE_NAMES[estimator]} (right = more flexible)")
         for ax in axes[len(SIZES) :]:
             ax.set_visible(False)
         for ax in axes[::ncols]:

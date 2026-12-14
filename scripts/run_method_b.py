@@ -296,30 +296,28 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
         family_labels = []
         for row in family.itertuples():
             label = row.candidate
+            # Spelled out, one setting per line, so the ticks read without a key.
             if estimator == "gradient_boosting":
                 label = label.removeprefix("gradient boosting ")
                 label = (
-                    label.replace("depth=", "d")
-                    .replace(" leaf=", "\nl")
-                    .replace(" trees=", "\nn")
-                    .replace(" lr=", "\nlr")
-                    .replace(" raw baseline", "\nraw")
+                    label.replace("depth=", "depth ")
+                    .replace(" leaf=", "\nleaf ")
+                    .replace(" trees=", "\n")
+                    .replace(" lr=", " trees\nrate ")
+                    .replace(" raw baseline", "")
                 )
             elif estimator == "random_forest":
                 label = label.removeprefix("random forest ")
                 label = (
-                    label.replace("leaf=", "l")
-                    .replace(" max_features=", "\nmf=")
-                    .replace(" depth=none", "\nd=∞")
-                    .replace(" depth=", "\nd=")
+                    label.replace("leaf=", "leaf ")
+                    .replace(" max_features=", "\nfeatures ")
+                    .replace(" depth=none", "\nno depth limit")
+                    .replace(" depth=", "\ndepth ")
                 )
             else:
-                label = label.replace("ridge alpha=", "α=")
+                label = label.replace("ridge alpha=", "α = ")
 
-            if row.new_features:
-                label += "\n+feat"
-            elif "raw" not in label:
-                label += "\nraw"
+            label += "\nengineered" if row.new_features else "\nbase features"
             family_labels.append(label)
 
         color = family_colors[estimator]
@@ -405,14 +403,12 @@ def plot_method_b_frontier(
             if str(name).startswith("method B lambda=")
         }
     )
-    method_points = {
-        f"Method B, lambda={lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas
-    }
+    method_points = {f"B, λ = {lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas}
     method_styles = {}
     method_colors = {}
     markers = ("*", "X")
     for index, lam in enumerate(bootstrap_lambdas):
-        label = f"Method B, lambda={lam:g}"
+        label = f"B, λ = {lam:g}"
         color = OTHER_COLORS[2 + index % max(1, len(OTHER_COLORS) - 2)]
         method_colors[lam] = color
         method_styles[label] = {
@@ -425,7 +421,7 @@ def plot_method_b_frontier(
         }
     ax = plot_frontier(
         curves={
-            "Method B": val_curve,
+            "B": val_curve,
             "simple rule": simple_curve,
             "oracle (hindsight)": oracle_curve,
         },
@@ -437,7 +433,7 @@ def plot_method_b_frontier(
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "Method B": {"color": OTHER_COLORS[1]},
+            "B": {"color": OTHER_COLORS[1]},
             "simple rule": {"color": OTHER_COLORS[0]},
             **method_styles,
             "simple rule, train setting": {"color": OTHER_COLORS[0], "marker": "*"},

@@ -71,7 +71,7 @@ RULE_FEATURE = {True: "direct_market_disagreement", False: "direct_uncertainty"}
 # The best setting of each method at lam = 0, from its own cross-validation
 # table in results/ (A by prediction error, B to D by held-out loss).
 METHODS = {
-    "A, random forest*": (
+    "A*, random forest": (
         partial(
             fit_outcome_models,
             estimator="random_forest",
@@ -81,7 +81,7 @@ METHODS = {
         ),
         predict_action_scores,
     ),
-    "B, random forest*": (
+    "B*, random forest": (
         partial(
             fit_incremental_models,
             estimator="random_forest",
@@ -95,7 +95,7 @@ METHODS = {
         ),
         predict_incremental_scores,
     ),
-    "C, random forest*": (
+    "C*, random forest": (
         partial(
             fit_pairwise_models,
             lam=LAM,

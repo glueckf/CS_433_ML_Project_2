@@ -69,7 +69,7 @@ COST_LABEL = "Mean agent cost per context (USD)"
 BRIER_LABEL = "Mean Brier score (lower is better)"
 # Every figure that compares with the direct forecast shows the gain, so that
 # higher is always better and the reader never has to flip the direction.
-GAIN_LABEL = "Brier gain over always direct\n(higher is better)"
+GAIN_LABEL = "Brier gain over direct\n(higher is better)"
 # Validation frontiers share one y-range, so they can be compared side by side.
 VALIDATION_YLIM = (0.075, 0.235)
 

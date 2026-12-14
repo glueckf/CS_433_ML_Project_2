@@ -51,6 +51,8 @@ from mlproject.methods import (
 )
 from mlproject.plotting import (
     ACTION_LABELS,
+    BRIER_LABEL,
+    COST_LABEL,
     OTHER_COLORS,
     STYLE,
     plot_frontier,
@@ -76,7 +78,7 @@ METHOD_A = {
         settings={"min_samples_leaf": 10},
     ),
 }
-LAYOUTS = ("shared", "per LLM")
+LAYOUTS = ("shared", "per base model")
 # The first seed gives the table's estimates and the figure. The others only
 # show how much the result moves when the questions fall into other folds.
 FOLD_SEEDS = RANDOM_SEED + np.arange(5)
@@ -91,7 +93,7 @@ SHOWN = "A, random forest"
 def method_a_scores(development: pd.DataFrame, fit, layout: str, folds) -> pd.DataFrame:
     """Held-out scores of method A, trained once or once per LLM."""
     predict = predict_action_scores
-    if layout == "per LLM":
+    if layout == "per base model":
         fit = partial(fit_per_llm, fit)
         predict = partial(predict_per_llm, predict_action_scores)
     held_out, _ = cross_validate(development, fit, predict, folds)
@@ -161,7 +163,7 @@ def per_llm_table(development: pd.DataFrame, runs: list[dict]) -> pd.DataFrame:
             key = f"{router}|{layout}"
             row = {"llm": label, "router": router, "layout": layout}
             row.update(estimates.loc[key])
-            if layout == "per LLM":
+            if layout == "per base model":
                 shared = f"{router}|shared"
                 diff = draws[key, "brier"] - draws[shared, "brier"]
                 by_seed = [
@@ -180,7 +182,7 @@ def per_llm_table(development: pd.DataFrame, runs: list[dict]) -> pd.DataFrame:
 
 def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
     """One cost-quality panel per LLM, plus one for all LLMs together."""
-    colors = {"shared": OTHER_COLORS[1], "per LLM": OTHER_COLORS[2]}
+    colors = {"shared": OTHER_COLORS[1], "per base model": OTHER_COLORS[2]}
     with plt.rc_context(STYLE):
         fig, axes = plt.subplots(2, 3, figsize=(7.0, 4.8), layout="constrained")
         for ax, llm in zip(axes.flat, [*MODELS, None], strict=True):
@@ -206,9 +208,9 @@ def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
                 points[ACTION_LABELS[action]] = fixed
             plot_frontier(curves=curves, points=points, styles=styles, ax=ax)
             ax.get_legend().remove()
-            ax.set_title(llm or "all LLMs")
-            ax.set_xlabel("Mean agent cost (USD)")
-            ax.set_ylabel("Mean Brier")
+            ax.set_title(llm or "all base models")
+            ax.set_xlabel(COST_LABEL)
+            ax.set_ylabel(BRIER_LABEL)
         handles, labels = axes.flat[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=4, frameon=False)
     return fig
@@ -228,7 +230,7 @@ def main() -> None:
     table = per_llm_table(development, runs)
     RESULTS_DIR.mkdir(exist_ok=True)
     table.to_csv(RESULTS_DIR / "per_llm.csv", index=False)
-    shown = table[table["layout"] == "per LLM"].set_index(["llm", "router"])
+    shown = table[table["layout"] == "per base model"].set_index(["llm", "router"])
     print("\nBrier per LLM minus shared, held-out, lam=0:")
     print(
         shown[
