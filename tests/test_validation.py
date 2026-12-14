@@ -2,7 +2,12 @@ import pandas as pd
 
 from mlproject.data import CONTEXT_KEYS, select_split
 from mlproject.methods import fit_outcome_models, predict_action_scores
-from mlproject.validation import cross_validate, question_folds, subsample_folds
+from mlproject.validation import (
+    cross_validate,
+    leave_one_llm_out,
+    question_folds,
+    subsample_folds,
+)
 
 
 def test_every_question_lies_in_exactly_one_fold(toy_core: pd.DataFrame) -> None:
@@ -57,3 +62,21 @@ def test_subsampling_keeps_whole_training_questions_and_every_held_out_row(
         kept = set(dev.iloc[small_train]["question_id"])
         assert len(kept) == 1  # half of the two training questions
         assert len(small_train) == dev["question_id"].isin(kept).sum()
+
+
+def test_leave_one_llm_out_never_trains_on_the_held_out_llm_or_question(
+    toy_core: pd.DataFrame,
+) -> None:
+    dev = select_split(toy_core, "train", "validation")
+    folds = question_folds(dev, n_splits=3)
+    split = leave_one_llm_out(dev, folds)
+
+    assert len(split) == len(folds) * dev["model"].nunique()
+    held_out = []
+    for train_pos, val_pos in split:
+        train, val = dev.iloc[train_pos], dev.iloc[val_pos]
+        assert val["model"].nunique() == 1
+        assert not set(train["model"]) & set(val["model"])
+        assert not set(train["question_id"]) & set(val["question_id"])
+        held_out.extend(val_pos)
+    assert sorted(held_out) == list(range(len(dev)))
