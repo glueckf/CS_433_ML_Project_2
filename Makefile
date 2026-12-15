@@ -1,10 +1,13 @@
-.PHONY: help setup data lint format test check check-data hash-data clean
+.PHONY: help setup data lint format test check check-data hash-data clean \
+	reproduce reproduce-all
 
 PY ?= python3.13
 VENV := .venv
 BIN := $(VENV)/bin
 REPO := glueckf/CS_433_ML_Project_2
 DATA_RELEASE := data-v1
+# Every script runs as a module from the repo root, without opening windows.
+RUN := MPLBACKEND=Agg $(BIN)/python -m scripts.
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -35,6 +38,31 @@ test:  ## Run the test suite
 	$(BIN)/pytest
 
 check: lint test  ## Everything CI runs. Run this before opening a pull request.
+
+# The fast core: the frozen final strategy, the test submission, the
+# baselines, the data and baseline figures, and the group check.
+reproduce: check-data  ## Final strategy, test submission and baselines (about 2 min)
+	$(RUN)freeze_final_strategy
+	$(RUN)make_submission
+	$(RUN)make_data_figures
+	$(RUN)run_baselines
+	$(RUN)make_frontier_figure
+	$(RUN)run_group_check
+
+# Everything else, in an order that respects what reads what: the cautious
+# version and the best-option figures read method A's and C's tables. The
+# neural net check goes last because it takes longest.
+reproduce-all: reproduce  ## Everything: also methods A to D and every study (hours, see README)
+	$(RUN)run_method_a
+	$(RUN)run_method_b
+	$(RUN)run_method_c
+	$(RUN)run_method_d
+	$(RUN)make_best_option_figures
+	$(RUN)run_no_market
+	$(RUN)run_per_llm
+	$(RUN)run_method_a_cautious
+	$(RUN)run_learning_curve
+	$(RUN)check_neural_net
 
 check-data:  ## Verify the dataset matches the committed manifest
 	cd data && shasum -a 256 -c MANIFEST.sha256
