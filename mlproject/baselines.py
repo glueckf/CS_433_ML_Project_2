@@ -28,6 +28,8 @@ from mlproject.validation import question_folds
 # threshold is always tuned and applied on the same signal.
 RULE_FEATURE = "direct_market_disagreement"
 RULE_ACTION = "routed_D3_T2"
+# The proposal's binary comparison baseline: direct versus the D=2 route.
+RULE_D2_ACTION = "routed_D2_T2"
 
 
 def fixed_policy(df: pd.DataFrame, action: str) -> pd.Series:
