@@ -2,11 +2,13 @@
 
 Each strategy is a point or a curve, with mean agent cost on the x-axis and
 mean Brier on the y-axis. Lower left is better: cheaper and more accurate. A
-fixed option (always D=2) is a point. A strategy with a knob, like the cost
+fixed action (always D2) is a point. A strategy with a knob, like the cost
 penalty ``lam`` or the threshold of the simple rule, is a curve. Things that
 cost no agent money, like the market forecast, are horizontal lines.
 
-All four methods draw this same plot, so the style lives here once.
+All four methods draw this same plot, so the style lives here once. The labels
+use the report's words (action, D2, base model, λ), so that figures and text
+read the same.
 """
 
 from __future__ import annotations
@@ -24,27 +26,35 @@ from matplotlib.figure import Figure
 from mlproject.config import FIGURES_DIR
 from mlproject.data import ACTIONS
 
-# Width of one column in the report template (8.5 cm), in inches.
+# Width of one column and of the full page in the report template, in inches.
+# Figures are drawn at the width they are printed at, so the font sizes in
+# ``STYLE`` are the sizes the reader sees.
 SINGLE_COLUMN = 3.35
+DOUBLE_COLUMN = 7.0
 
 # Same colours and labels as the data figures (issue #4), so "blue = direct"
 # means the same thing everywhere. Slots of a colour-blind-safe palette.
 ACTION_COLORS = dict(zip(ACTIONS, ("#257de0", "#f47230", "#00b894"), strict=True))
 ACTION_LABELS = dict(
-    zip(ACTIONS, ("always direct", "always D=2", "always D=3"), strict=True)
+    zip(ACTIONS, ("always direct", "always D2", "always D3"), strict=True)
 )
 # Curves and points that are not fixed actions take the next palette slots.
 OTHER_COLORS = ("#f2a600", "#ee7fac", "#8e6cef", "#2bb3c0", "#a0522d")
 # References (market, oracle) are grey: they are not strategies we could run.
 REFERENCE_COLOR = "#6b6b6b"
 
+# One font size for every text in every figure. At 7 pt it is just below the
+# report's caption size, so figures never shout over the text.
+FONT_SIZE = 7
 STYLE = {
-    "font.size": 8,
-    "axes.titlesize": 9,
-    "axes.labelsize": 8,
-    "legend.fontsize": 7,
-    "xtick.labelsize": 7,
-    "ytick.labelsize": 7,
+    "font.size": FONT_SIZE,
+    "axes.titlesize": FONT_SIZE,
+    "axes.labelsize": FONT_SIZE,
+    "legend.fontsize": FONT_SIZE,
+    "legend.title_fontsize": FONT_SIZE,
+    "xtick.labelsize": FONT_SIZE,
+    "ytick.labelsize": FONT_SIZE,
+    "figure.titlesize": FONT_SIZE,
     "axes.spines.top": False,
     "axes.spines.right": False,
     "axes.grid": True,
@@ -57,6 +67,26 @@ STYLE = {
 
 COST_LABEL = "Mean agent cost per context (USD)"
 BRIER_LABEL = "Mean Brier score (lower is better)"
+# Every figure that compares with the direct forecast shows the gain, so that
+# higher is always better and the reader never has to flip the direction.
+GAIN_LABEL = "Brier gain over direct\n(higher is better)"
+# Validation frontiers share one y-range, so they can be compared side by side.
+VALIDATION_YLIM = (0.075, 0.235)
+
+
+def lower_envelope(curve: pd.DataFrame) -> pd.DataFrame:
+    """Keep the points of a curve that no cheaper point beats on Brier.
+
+    Args:
+        curve: Table with ``cost`` and ``brier`` columns.
+
+    Returns:
+        The rows, sorted by cost, whose Brier is lower than that of every
+        cheaper row. Connecting them gives a line that only goes down.
+    """
+    curve = curve.sort_values(["cost", "brier"])
+    best_so_far = curve["brier"].cummin().shift(fill_value=float("inf"))
+    return curve[curve["brier"] < best_so_far]
 
 
 def plot_frontier(
@@ -65,6 +95,8 @@ def plot_frontier(
     references: Mapping[str, float] | None = None,
     styles: Mapping[str, dict[str, Any]] | None = None,
     ax: Axes | None = None,
+    legend_loc: str | None = None,
+    ylim: tuple[float, float] | None = None,
 ) -> Axes:
     """Draw strategies in the cost-quality plane.
 
@@ -83,10 +115,15 @@ def plot_frontier(
         styles: Label to extra keyword arguments for ``ax.plot``, which win
             over the defaults (for example ``{"linestyle": "--"}``).
         ax: Axes to draw on. By default a new single-column figure.
+        legend_loc: Where to put the legend inside the axes, for example
+            ``"upper right"``. By default it goes below the plot.
+        ylim: Limits of the y-axis, for example ``VALIDATION_YLIM``.
 
     Returns:
-        The axes, with labels, axis limits and a legend below the plot. The
-        title is left to the caller, since it should state the takeaway.
+        The axes, with labels, axis limits and a legend. A curve's line only
+        connects the points no cheaper point beats (:func:`lower_envelope`),
+        the other points are drawn as small open markers in the same colour.
+        There is no title: the report's caption states the takeaway.
     """
     curves, points, references = curves or {}, points or {}, references or {}
     styles = styles or {}
@@ -106,11 +143,18 @@ def plot_frontier(
             _, ax = plt.subplots(figsize=(SINGLE_COLUMN, 2.6))
 
         for label, curve in curves.items():
-            curve = curve.sort_values("cost")
-            ax.plot(
-                curve["cost"],
-                curve["brier"],
-                **style_for(label, {"marker": "o", "markersize": 2}),
+            envelope = lower_envelope(curve)
+            style = style_for(label, {"marker": "o", "markersize": 2})
+            ax.plot(envelope["cost"], envelope["brier"], **style)
+            rest = curve.drop(index=envelope.index)
+            ax.scatter(
+                rest["cost"],
+                rest["brier"],
+                s=6,
+                facecolors="none",
+                edgecolors=style["color"],
+                linewidths=0.6,
+                label="_nolegend_",
             )
         for label, point in points.items():
             ax.plot(
@@ -130,17 +174,22 @@ def plot_frontier(
         # Cost starts at zero, the price of a forecast without any agent run.
         ax.set_xlim(left=0)
         ax.margins(y=0.08)
+        if ylim is not None:
+            ax.set_ylim(*ylim)
         ax.set_xlabel(COST_LABEL)
         ax.set_ylabel(BRIER_LABEL)
-        # Below the plot, so the legend never hides a curve. Two columns keep
-        # it short at single-column width.
-        ax.legend(
-            loc="upper center",
-            bbox_to_anchor=(0.5, -0.22),
-            ncols=2,
-            frameon=False,
-            handlelength=1.8,
-        )
+        if legend_loc is None:
+            # Below the plot, so the legend never hides a curve. Two columns
+            # keep it short at single-column width.
+            ax.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, -0.22),
+                ncols=2,
+                frameon=False,
+                handlelength=1.8,
+            )
+        else:
+            ax.legend(loc=legend_loc, frameon=False, handlelength=1.8)
     return ax
 
 

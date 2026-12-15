@@ -51,8 +51,11 @@ from mlproject.evaluation import (
 from mlproject.methods import fit_incremental_models, predict_incremental_scores
 from mlproject.plotting import (
     ACTION_LABELS,
+    DOUBLE_COLUMN,
     OTHER_COLORS,
     REFERENCE_COLOR,
+    STYLE,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -272,14 +275,16 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
     The figure is a compact overfitting diagnostic; the CV CSV retains the full
     candidate search.
     """
+    # The shared style sets one font size for all report figures.
+    plt.rcParams.update(STYLE)
     fit_check = cv_metrics.loc[cv_metrics["lam"] == lam].copy()
     fit_check["train_loss"] = fit_check["train_brier"] + lam * fit_check["train_cost"]
     fit_check["cv_loss"] = fit_check["cv_brier"] + lam * fit_check["cv_cost"]
-    fit_figure, fit_axes = plt.subplots(1, 3, figsize=(13.0, 5.0), sharey=True)
+    fit_figure, fit_axes = plt.subplots(1, 3, figsize=(DOUBLE_COLUMN, 3.6), sharey=True)
     family_names = {
-        "gradient_boosting": "Gradient Boosting",
-        "random_forest": "Random Forest",
-        "ridge": "Ridge",
+        "gradient_boosting": "gradient boosting",
+        "random_forest": "random forest",
+        "ridge": "ridge",
     }
     family_colors = {
         "gradient_boosting": OTHER_COLORS[2],
@@ -293,34 +298,10 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
         # Show the four best candidates per family; the CSV keeps every candidate.
         family = fit_check[fit_check["estimator"] == estimator].nsmallest(4, "cv_loss")
         family_x = np.arange(len(family))
-        family_labels = []
-        for row in family.itertuples():
-            label = row.candidate
-            if estimator == "gradient_boosting":
-                label = label.removeprefix("gradient boosting ")
-                label = (
-                    label.replace("depth=", "d")
-                    .replace(" leaf=", "\nl")
-                    .replace(" trees=", "\nn")
-                    .replace(" lr=", "\nlr")
-                    .replace(" raw baseline", "\nraw")
-                )
-            elif estimator == "random_forest":
-                label = label.removeprefix("random forest ")
-                label = (
-                    label.replace("leaf=", "l")
-                    .replace(" max_features=", "\nmf=")
-                    .replace(" depth=none", "\nd=∞")
-                    .replace(" depth=", "\nd=")
-                )
-            else:
-                label = label.replace("ridge alpha=", "α=")
-
-            if row.new_features:
-                label += "\n+feat"
-            elif "raw" not in label:
-                label += "\nraw"
-            family_labels.append(label)
+        # Ranks instead of settings: the settings of all candidates do not fit
+        # under the ticks at print size. They are in results/method_b_cv.csv,
+        # and the chosen one is in the report's settings table.
+        family_labels = ["1st", "2nd", "3rd", "4th"][: len(family)]
 
         color = family_colors[estimator]
         fit_ax.plot(
@@ -338,16 +319,17 @@ def plot_fit_vs_cv(cv_metrics: pd.DataFrame, lam: float = 1.0) -> Path:
             label="pooled out-of-fold CV",
             color=color,
         )
-        fit_ax.set_xticks(family_x, family_labels, fontsize=6.5)
+        fit_ax.set_xticks(family_x, family_labels)
         fit_ax.set_title(family_names[estimator])
         fit_ax.grid(axis="y", color="#e5e5e5", linewidth=0.6)
 
     # Keep one scale across operating points so their losses are comparable.
     fit_axes[0].set_ylabel(f"Brier + λ × cost loss (λ={lam:g})")
-    fit_axes[0].set_ylim(0.08, 0.16)
-    fit_axes[0].set_yticks((0.08, 0.10, 0.12, 0.14, 0.16))
-    fit_axes[1].set_xlabel("Four best candidates per family, ranked by CV loss")
-    fit_figure.suptitle(f"Method B: four best candidates per family (λ={lam:g})")
+    fit_axes[0].set_ylim(0.04, 0.16)
+    fit_axes[0].set_yticks((0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16))
+    fit_axes[1].set_xlabel(
+        "Four best candidates per model type, by rank of their CV loss"
+    )
     fit_figure.legend(
         *fit_axes[0].get_legend_handles_labels(),
         loc="lower center",
@@ -406,69 +388,35 @@ def plot_method_b_frontier(
             if str(name).startswith("method B lambda=")
         }
     )
-    method_points = {
-        f"Method B, lambda={lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas
+    method_points = {f"B, λ = {lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas}
+    # Same template as the other frontiers: plain points, no error bars. The
+    # bootstrap ranges are in the validation table.
+    method_styles = {
+        label: {"color": OTHER_COLORS[2 + index], "marker": "D"}
+        for index, label in enumerate(method_points)
     }
-    method_styles = {}
-    method_colors = {}
-    markers = ("*", "X")
-    for index, lam in enumerate(bootstrap_lambdas):
-        label = f"Method B, lambda={lam:g}"
-        color = OTHER_COLORS[2 + index % max(1, len(OTHER_COLORS) - 2)]
-        method_colors[lam] = color
-        method_styles[label] = {
-            "color": color,
-            "marker": markers[index % len(markers)],
-            "markersize": 10,
-            "markeredgecolor": "black",
-            "markeredgewidth": 1.3,
-            "zorder": 5,
-        }
     ax = plot_frontier(
         curves={
-            "Method B": val_curve,
+            "B": val_curve,
             "simple rule": simple_curve,
             "oracle (hindsight)": oracle_curve,
         },
         points={
             **fixed_points,
             **method_points,
-            "simple rule, train setting": rule_point,
+            "simple rule, train threshold": rule_point,
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "Method B": {"color": OTHER_COLORS[1]},
+            "B": {"color": OTHER_COLORS[1]},
             "simple rule": {"color": OTHER_COLORS[0]},
             **method_styles,
-            "simple rule, train setting": {"color": OTHER_COLORS[0], "marker": "*"},
+            "simple rule, train threshold": {"color": OTHER_COLORS[0], "marker": "*"},
         },
+        ylim=VALIDATION_YLIM,
     )
 
-    # Draw paired bootstrap uncertainty around the two reported operating points.
-    for lam in bootstrap_lambdas:
-        name = f"method B lambda={lam:g}"
-        interval_brier = bootstrap.loc[(name, "brier")]
-        interval_cost = bootstrap.loc[(name, "cost")]
-        point = val_curve.loc[lam]
-        ax.errorbar(
-            point["cost"],
-            point["brier"],
-            xerr=[
-                [point["cost"] - interval_cost["ci_low"]],
-                [interval_cost["ci_high"] - point["cost"]],
-            ],
-            yerr=[
-                [point["brier"] - interval_brier["ci_low"]],
-                [interval_brier["ci_high"] - point["brier"]],
-            ],
-            color=method_colors[lam],
-            capsize=3,
-            linewidth=1.1,
-            zorder=4,
-            label="_nolegend_",
-        )
-    ax.set_title("Method B compared with the simple rule")
     return save_figure(ax.figure, "frontier_method_b")
 
 

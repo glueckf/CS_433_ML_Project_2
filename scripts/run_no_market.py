@@ -54,6 +54,7 @@ from mlproject.methods import (
     predict_pairwise_scores,
 )
 from mlproject.plotting import (
+    GAIN_LABEL,
     OTHER_COLORS,
     REFERENCE_COLOR,
     SINGLE_COLUMN,
@@ -71,7 +72,7 @@ RULE_FEATURE = {True: "direct_market_disagreement", False: "direct_uncertainty"}
 # The best setting of each method at lam = 0, from its own cross-validation
 # table in results/ (A by prediction error, B to D by held-out loss).
 METHODS = {
-    "A, random forest*": (
+    "A*, random forest": (
         partial(
             fit_outcome_models,
             estimator="random_forest",
@@ -81,7 +82,7 @@ METHODS = {
         ),
         predict_action_scores,
     ),
-    "B, random forest*": (
+    "B*, random forest": (
         partial(
             fit_incremental_models,
             estimator="random_forest",
@@ -95,7 +96,7 @@ METHODS = {
         ),
         predict_incremental_scores,
     ),
-    "C, random forest*": (
+    "C*, random forest": (
         partial(
             fit_pairwise_models,
             lam=LAM,
@@ -220,7 +221,9 @@ def plot_comparison(table: pd.DataFrame):
     """Brier gain over always answering directly, with and without the market.
 
     One panel per part. Dots are estimates, bars 95% bootstrap ranges of the
-    paired difference over questions. Left of the line means routing helps.
+    paired difference over questions. The table stores Brier minus direct,
+    the figure shows the gain (direct minus Brier), so that right of the line
+    means routing helps, as in every other gain figure.
     """
     colors = {LAYOUT[True]: OTHER_COLORS[0], LAYOUT[False]: OTHER_COLORS[2]}
     offsets = {LAYOUT[True]: -0.15, LAYOUT[False]: 0.15}
@@ -238,12 +241,13 @@ def plot_comparison(table: pd.DataFrame):
             for layout, color in colors.items():
                 shown = rows[rows["market"] == layout].set_index("strategy")
                 shown = shown.loc[STRATEGIES]
+                gain = -shown["vs_direct"]
                 ax.errorbar(
-                    shown["vs_direct"],
+                    gain,
                     np.arange(len(STRATEGIES)) + offsets[layout],
                     xerr=[
-                        shown["vs_direct"] - shown["vs_direct_low"],
-                        shown["vs_direct_high"] - shown["vs_direct"],
+                        gain + shown["vs_direct_high"],
+                        -shown["vs_direct_low"] - gain,
                     ],
                     fmt="o",
                     color=color,
@@ -255,10 +259,9 @@ def plot_comparison(table: pd.DataFrame):
             ax.set_yticks(np.arange(len(STRATEGIES)), STRATEGIES)
             ax.invert_yaxis()
             ax.set_title(part)
-        axes[-1].set_xlabel("Brier minus always direct, λ = 0 (left = routing helps)")
+        axes[-1].set_xlabel(GAIN_LABEL.replace("\n", " ") + ", λ = 0")
         handles, labels = axes[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=2, frameon=False)
-        fig.suptitle("Without the market, routing helps much less")
     return fig
 
 

@@ -49,9 +49,10 @@ from mlproject.evaluation import (
 from mlproject.methods import predict_action_scores, predict_pairwise_scores
 from mlproject.plotting import (
     ACTION_COLORS,
+    DOUBLE_COLUMN,
+    GAIN_LABEL,
     OTHER_COLORS,
     REFERENCE_COLOR,
-    SINGLE_COLUMN,
     STYLE,
     save_figure,
 )
@@ -67,10 +68,10 @@ BIN_EDGES = {
 }
 # The four ways we split the contexts, with the panel titles.
 GROUPINGS = {
-    "direct_uncertainty": "Direct answer unsure",
+    "direct_uncertainty": "Direct forecast uncertainty",
     "direct_market_disagreement": "Distance to market",
     "source": "Platform",
-    "model": "Model",
+    "model": "Base model",
 }
 ROUTED = ACTIONS[1:]
 SHORT = {"routed_D2_T2": "D2", "routed_D3_T2": "D3"}
@@ -147,22 +148,16 @@ def draw_groups(
                 label=label,
                 **styles.get(label, {}),
             )
-        # Bins get the number of contexts below their label. Names are longer,
-        # so they are tilted and get the number next to them.
+        # Every label is tilted and carries its number of contexts, so bins
+        # and names never run into each other at print size.
         counts = next(iter(results.values())).loc[grouping, "n"]
-        if grouping in BIN_EDGES:
-            ax.set_xticks(
-                np.arange(len(counts)),
-                [f"{group}\n({n})" for group, n in counts.items()],
-            )
-        else:
-            ax.set_xticks(
-                np.arange(len(counts)),
-                [f"{group} ({n})" for group, n in counts.items()],
-                rotation=30,
-                ha="right",
-                rotation_mode="anchor",
-            )
+        ax.set_xticks(
+            np.arange(len(counts)),
+            [f"{group} ({n})" for group, n in counts.items()],
+            rotation=30,
+            ha="right",
+            rotation_mode="anchor",
+        )
         ax.set_title(GROUPINGS[grouping])
         ax.grid(axis="x", visible=False)
 
@@ -175,7 +170,7 @@ def plot_gains(gains: pd.DataFrame) -> plt.Figure:
         fig, axes = plt.subplots(
             1,
             len(GROUPINGS),
-            figsize=(SINGLE_COLUMN * 2.1, 2.3),
+            figsize=(DOUBLE_COLUMN, 2.3),
             sharey=True,
             layout="constrained",
         )
@@ -183,12 +178,8 @@ def plot_gains(gains: pd.DataFrame) -> plt.Figure:
         for ax in axes:
             ax.axhline(0, color=REFERENCE_COLOR, linewidth=0.8)
         axes[0].yaxis.set_major_locator(MultipleLocator(0.1))
-        axes[0].set_ylabel("Brier gain over direct\n(higher = option is better)")
+        axes[0].set_ylabel(GAIN_LABEL)
         axes[0].legend(frameon=False, loc="upper left")
-        fig.suptitle(
-            "D2 and D3 pay off when the direct answer is far from the market",
-            fontsize=9,
-        )
     return fig
 
 
@@ -220,7 +211,7 @@ def method_a_picks(
     )
     curve = frontier(development, held_out, run_method_a.LAMBDAS)
     lam = best_within_budget(curve, budget).name
-    name = f"{run_method_a.variant_name(variant)}, lam={lam:.2g}"
+    name = f"{run_method_a.variant_name(variant)}, λ = {lam:.2g}"
     return name, select_actions(held_out, lam)
 
 
@@ -251,7 +242,7 @@ def method_c_picks(
         predict_pairwise_scores,
         folds,
     )
-    name = f"{run_method_c.variant_name(estimator, new_features)}, lam={lam:.2g}"
+    name = f"{run_method_c.variant_name(estimator, new_features)}, λ = {lam:.2g}"
     # C's model already has lam built in, so the pick itself uses lam=0.
     return name, select_actions(held_out, lam=0)
 
@@ -323,7 +314,7 @@ def plot_picks(picks: pd.DataFrame) -> plt.Figure:
         fig, axes = plt.subplots(
             2,
             len(GROUPINGS),
-            figsize=(SINGLE_COLUMN * 2.1, 4.2),
+            figsize=(DOUBLE_COLUMN, 4.2),
             sharex="col",
             sharey="row",
             layout="constrained",
@@ -336,15 +327,10 @@ def plot_picks(picks: pd.DataFrame) -> plt.Figure:
             ax.set_title("")
             ax.axhline(0, color=REFERENCE_COLOR, linewidth=0.8)
         axes[0, 0].yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-        axes[0, 0].set_ylabel("Not answered directly")
-        axes[1, 0].set_ylabel("Brier gain over direct\n(higher = better)")
+        axes[0, 0].set_ylabel("Share escalated")
+        axes[1, 0].set_ylabel(GAIN_LABEL)
         handles, labels = axes[0, 0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=3, frameon=False)
-        fig.suptitle(
-            "All three spend most far from the market, "
-            "A and C also spend where it does not pay off",
-            fontsize=9,
-        )
     return fig
 
 

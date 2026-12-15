@@ -53,10 +53,11 @@ from mlproject.evaluation import (
 from mlproject.methods import fit_outcome_models, predict_action_scores
 from mlproject.plotting import (
     ACTION_LABELS,
+    DOUBLE_COLUMN,
     OTHER_COLORS,
     REFERENCE_COLOR,
-    SINGLE_COLUMN,
     STYLE,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -74,6 +75,13 @@ SIZE_SETTING = {
     "random_forest": "min_samples_leaf",
     "gradient_boosting": "max_depth",
     "mlp": "alpha",
+}
+# How the size settings read in the figures.
+SIZE_NAMES = {
+    "ridge": "penalty α",
+    "random_forest": "min. leaf size",
+    "gradient_boosting": "max. depth",
+    "mlp": "penalty α",
 }
 SIZES = {
     "ridge": [0.1, 1, 10, 100, 1_000, 10_000],
@@ -173,7 +181,7 @@ def plot_fit_check(
         fig, axes = plt.subplots(
             nrows,
             ncols,
-            figsize=(SINGLE_COLUMN * ncols, 2.4 * nrows),
+            figsize=(DOUBLE_COLUMN, 2.2 * nrows),
             sharey=True,
             layout="constrained",
         )
@@ -214,7 +222,7 @@ def plot_fit_check(
             layout = "per option" if best["per_option"] else "shared"
             features = "+ new features" if best["new_features"] else "CSV features"
             ax.set_title(f"{estimator_label(estimator)}, {layout}, {features}")
-            ax.set_xlabel(f"{SIZE_SETTING[estimator]} (right = more flexible)")
+            ax.set_xlabel(f"{SIZE_NAMES[estimator]} (right = more flexible)")
         for ax in axes[len(SIZES) :]:
             ax.set_visible(False)
         for ax in axes[::ncols]:
@@ -374,20 +382,20 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
         curves={"simple rule": rule_curve, **shown, "oracle (hindsight)": oracle},
         points={
             **fixed,
-            "simple rule, threshold from train": evaluate_policy(validation, rule),
+            "simple rule, train threshold": evaluate_policy(validation, rule),
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "simple rule, threshold from train": {
+            "simple rule, train threshold": {
                 "color": OTHER_COLORS[0],
                 "marker": "*",
                 "markersize": 9,
                 "markeredgecolor": "white",
             },
         },
+        ylim=VALIDATION_YLIM,
     )
-    ax.set_title("Method A does not beat the simple rule")
     path = save_figure(ax.figure, "frontier_method_a")
     print(f"Wrote {path} and .png")
 
