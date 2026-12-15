@@ -19,7 +19,13 @@ import numpy as np
 import pandas as pd
 
 from mlproject.config import RANDOM_SEED
-from mlproject.data import ACTIONS, DIRECT_ACTION, context_index, contexts
+from mlproject.data import (
+    ACTIONS,
+    CONTEXT_KEYS,
+    DIRECT_ACTION,
+    context_index,
+    contexts,
+)
 from mlproject.evaluation import chosen_rows, evaluate_policy, select_actions
 from mlproject.validation import question_folds
 
@@ -152,6 +158,61 @@ def rule_held_out(
     """Pooled held-out Brier and cost of the rule, see `rule_held_out_policy()`."""
     policy = rule_held_out_policy(development, feature, routed_action)
     return evaluate_policy(development, policy)
+
+
+def rule_scores(
+    fit_on: pd.DataFrame,
+    df: pd.DataFrame,
+    threshold: float,
+    feature: str = RULE_FEATURE,
+) -> pd.DataFrame:
+    """Predicted Brier and cost of every option, as the simple rule sees them.
+
+    The rule itself only picks an option. This gives each option of ``df`` a
+    predicted Brier and cost too, so the rule fills the same score table as
+    the learned methods (and the submission template).
+
+    The predicted Brier is the option's mean Brier in ``fit_on``, among the
+    contexts on the same side of the threshold. Because the threshold was
+    chosen on ``fit_on`` by lowest Brier, the rule's routed option has the
+    lower mean above it and the direct answer below it. So unless the third
+    option beats both, picking the lowest predicted Brier gives the rule's own
+    picks. The direct answer's cost is known before routing
+    (``direct_agent_cost``). A routed option's predicted cost is its mean cost
+    for the same LLM in ``fit_on``.
+
+    Args:
+        fit_on: Rows with outcomes the threshold was chosen on.
+        df: Rows to score, for example the test split.
+        threshold: The rule's threshold, from :func:`choose_threshold`.
+        feature: The rule's pre-routing signal.
+
+    Returns:
+        One row per row of ``df``, in the same order, with the context keys,
+        ``action``, ``predicted_brier`` and ``predicted_agent_cost``.
+    """
+    above = fit_on[feature] > threshold
+    brier = fit_on.groupby([above.rename("above"), "action"])["brier"].mean()
+    # With an infinite threshold one side is empty. Fall back to the mean over
+    # all rows, so every option still gets a number.
+    pooled = fit_on.groupby("action")["brier"].mean()
+    routed_cost = fit_on.groupby(["model", "action"])["agent_cost"].mean()
+
+    scored = df[[*CONTEXT_KEYS, "action", feature, "direct_agent_cost"]].copy()
+    keys = zip(scored[feature] > threshold, scored["action"], strict=True)
+    scored["predicted_brier"] = [
+        brier.get((side, action), pooled[action]) for side, action in keys
+    ]
+    is_direct = scored["action"] == DIRECT_ACTION
+    model_action = pd.MultiIndex.from_frame(scored[["model", "action"]])
+    scored["predicted_agent_cost"] = np.where(
+        is_direct,
+        scored["direct_agent_cost"],
+        routed_cost.reindex(model_action).to_numpy(),
+    )
+    return scored[
+        [*CONTEXT_KEYS, "action", "predicted_brier", "predicted_agent_cost"]
+    ].reset_index(drop=True)
 
 
 def market_rows(df: pd.DataFrame) -> pd.DataFrame:
