@@ -57,6 +57,8 @@ from mlproject.methods import (
 )
 from mlproject.plotting import (
     ACTION_LABELS,
+    BRIER_LABEL,
+    COST_LABEL,
     OTHER_COLORS,
     STYLE,
     plot_frontier,
@@ -88,7 +90,7 @@ METHOD_A = {
         settings={"max_depth": 2},
     ),
 }
-LAYOUTS = ("shared", "per LLM", "left out")
+LAYOUTS = ("shared", "per base model", "left out")
 # The first seed gives the table's estimates and the figure. The others only
 # show how much the result moves when the questions fall into other folds.
 FOLD_SEEDS = RANDOM_SEED + np.arange(5)
@@ -103,7 +105,7 @@ SHOWN = "A, random forest"
 def method_a_scores(development: pd.DataFrame, fit, layout: str, folds) -> pd.DataFrame:
     """Held-out scores of method A in one of the ``LAYOUTS``."""
     predict = predict_action_scores
-    if layout == "per LLM":
+    if layout == "per base model":
         fit = partial(fit_per_llm, fit)
         predict = partial(predict_per_llm, predict_action_scores)
     if layout == "left out":
@@ -124,7 +126,7 @@ def rule_policy(development: pd.DataFrame, layout: str, folds) -> pd.Series:
     for train_positions, check_positions in folds:
         train = development.iloc[train_positions]
         check = development.iloc[check_positions]
-        if layout != "per LLM":
+        if layout != "per base model":
             policies.append(threshold_router(check, choose_threshold(train)))
             continue
         for llm, rows in check.groupby("model"):
@@ -199,7 +201,7 @@ def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
     """One cost-quality panel per LLM, plus one for all LLMs together."""
     colors = {
         "shared": OTHER_COLORS[1],
-        "per LLM": OTHER_COLORS[2],
+        "per base model": OTHER_COLORS[2],
         "left out": OTHER_COLORS[3],
     }
     with plt.rc_context(STYLE):
@@ -227,14 +229,11 @@ def plot_panels(development: pd.DataFrame, policies: dict, scores: dict):
                 points[ACTION_LABELS[action]] = fixed
             plot_frontier(curves=curves, points=points, styles=styles, ax=ax)
             ax.get_legend().remove()
-            ax.set_title(llm or "all LLMs")
-            ax.set_xlabel("Mean agent cost (USD)")
-            ax.set_ylabel("Mean Brier")
+            ax.set_title(llm or "all base models")
+            ax.set_xlabel(COST_LABEL)
+            ax.set_ylabel(BRIER_LABEL)
         handles, labels = axes.flat[0].get_legend_handles_labels()
         fig.legend(handles, labels, loc="outside lower center", ncols=4, frameon=False)
-        fig.suptitle(
-            "Routers shared, per LLM, or trained without the LLM, held-out folds"
-        )
     return fig
 
 
@@ -252,7 +251,7 @@ def main() -> None:
     table = per_llm_table(development, runs)
     RESULTS_DIR.mkdir(exist_ok=True)
     table.to_csv(RESULTS_DIR / "per_llm.csv", index=False)
-    shown = table[table["layout"].isin(["per LLM", "left out"])]
+    shown = table[table["layout"].isin(["per base model", "left out"])]
     shown = shown.set_index(["llm", "router", "layout"])
     print("\nBrier minus shared, held-out, lam=0:")
     print(

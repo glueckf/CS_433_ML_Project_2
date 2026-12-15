@@ -206,7 +206,6 @@ def plot_learning_curve(table: pd.DataFrame, references: dict[str, float]):
         ax.plot([], [], "k--", linewidth=1, label="dashed: on own training folds")
         ax.set_xlabel("Training questions per fold")
         ax.set_ylabel("Brier of the picks at λ = 0")
-        ax.set_title("The simple rule stays ahead at every size")
         fig.legend(loc="outside lower center", ncols=2, frameon=False)
     return fig
 

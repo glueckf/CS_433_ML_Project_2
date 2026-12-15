@@ -64,6 +64,7 @@ from mlproject.plotting import (
     REFERENCE_COLOR,
     SINGLE_COLUMN,
     STYLE,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -80,6 +81,7 @@ from scripts.run_method_a import (
 # The one setting per model type that controls how flexible it is. The tree
 # gets more flexible as max_depth grows, the forest as min_samples_leaf falls.
 SIZE_SETTING = {"decision_tree": "max_depth", "random_forest": "min_samples_leaf"}
+SIZE_NAMES = {"decision_tree": "max. depth", "random_forest": "min. leaf size"}
 SIZES = {
     "decision_tree": [1, 2, 3, 4, 6, 8],
     "random_forest": [1, 3, 5, 10, 20, 50, 100],
@@ -232,8 +234,8 @@ def plot_fit_check(
                 ax.invert_xaxis()
             features = "+ new features" if best["new_features"] else "CSV features"
             ax.set_title(f"{estimator.replace('_', ' ')}, {features}")
-            ax.set_xlabel(f"{SIZE_SETTING[estimator]} (right = more flexible)")
-        axes[0].set_ylabel("Brier of the picked options")
+            ax.set_xlabel(f"{SIZE_NAMES[estimator]} (right = more flexible)")
+        axes[0].set_ylabel("Brier score of the picked actions")
         axes[0].legend(frameon=False)
     return fig
 
@@ -359,20 +361,20 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
         curves={"simple rule": rule_curve, **shown, "oracle (hindsight)": oracle},
         points={
             **fixed,
-            "simple rule, threshold from train": evaluate_policy(validation, rule),
+            "simple rule, train threshold": evaluate_policy(validation, rule),
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "simple rule, threshold from train": {
+            "simple rule, train threshold": {
                 "color": OTHER_COLORS[0],
                 "marker": "*",
                 "markersize": 9,
                 "markeredgecolor": "white",
             },
         },
+        ylim=VALIDATION_YLIM,
     )
-    ax.set_title("Method C does not beat the simple rule")
     path = save_figure(ax.figure, "frontier_method_c")
     print(f"Wrote {path} and .png")
 

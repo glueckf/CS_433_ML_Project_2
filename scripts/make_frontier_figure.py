@@ -15,6 +15,7 @@ import matplotlib
 
 matplotlib.use("Agg")  # write files only, never open a window
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -32,6 +33,8 @@ from mlproject.plotting import (
     ACTION_LABELS,
     OTHER_COLORS,
     REFERENCE_COLOR,
+    STYLE,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -96,7 +99,7 @@ def main() -> None:
         )
         print(f"  {label:20s} {best['brier']:.4f} at ${best['cost']:.4f}")
 
-    chosen = "simple rule, threshold from train"
+    chosen = "simple rule, train threshold"
     ax = plot_frontier(
         curves=curves["validation"],
         points={**fixed, chosen: rule_point},
@@ -111,10 +114,68 @@ def main() -> None:
                 "markeredgecolor": "white",
             },
         },
+        ylim=VALIDATION_YLIM,
+        legend_loc="center right",
     )
-    ax.set_title("The simple rule beats every fixed option")
+    oracle = curves["validation"]["oracle (hindsight)"]
+    end = oracle.loc[oracle["cost"].idxmax()]
+    label_in_place(ax, fixed, market_rows(validation)["brier"].mean(), end, chosen)
     path = save_figure(ax.figure, "frontier_baselines")
     print(f"Wrote {path} and .png")
+
+
+def label_in_place(
+    ax, fixed: dict, market: float, oracle_end: pd.Series, chosen: str
+) -> None:
+    """Name the fixed actions, the oracle and the market next to them.
+
+    This figure goes into the main text at one column width. Labels next to
+    the points save the space a full legend would need, so the legend keeps
+    only the simple rule and its chosen threshold.
+    """
+    with plt.rc_context(STYLE):
+        # Each fixed action gets its label where the curves leave room.
+        offsets = {
+            ACTION_LABELS[ACTIONS[0]]: ((0, 5), "center", "bottom"),
+            ACTION_LABELS[ACTIONS[1]]: ((0, -6), "center", "top"),
+            ACTION_LABELS[ACTIONS[2]]: ((0, 5), "center", "bottom"),
+        }
+        for label, point in fixed.items():
+            xytext, ha, va = offsets[label]
+            ax.annotate(
+                label,
+                (point["cost"], point["brier"]),
+                xytext=xytext,
+                textcoords="offset points",
+                ha=ha,
+                va=va,
+            )
+        ax.annotate(
+            "market (no agent cost)",
+            (ax.get_xlim()[1], market),
+            xytext=(-2, 2),
+            textcoords="offset points",
+            ha="right",
+            va="bottom",
+            color=REFERENCE_COLOR,
+        )
+        ax.annotate(
+            "oracle (hindsight)",
+            (oracle_end["cost"], oracle_end["brier"]),
+            xytext=(3, 0),
+            textcoords="offset points",
+            va="center",
+            color=REFERENCE_COLOR,
+        )
+        handles, labels = ax.get_legend_handles_labels()
+        keep = [labels.index(name) for name in ("simple rule", chosen)]
+        ax.legend(
+            [handles[i] for i in keep],
+            [labels[i] for i in keep],
+            loc="lower right",
+            bbox_to_anchor=(1.0, 0.3),
+            frameon=False,
+        )
 
 
 if __name__ == "__main__":

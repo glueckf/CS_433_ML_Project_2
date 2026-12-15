@@ -57,6 +57,7 @@ from mlproject.plotting import (
     ACTION_LABELS,
     OTHER_COLORS,
     REFERENCE_COLOR,
+    VALIDATION_YLIM,
     plot_frontier,
     save_figure,
 )
@@ -264,20 +265,20 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
         curves={"simple rule": rule_curve, **shown, "oracle (hindsight)": oracle},
         points={
             **fixed,
-            "simple rule, threshold from train": evaluate_policy(validation, rule),
+            "simple rule, train threshold": evaluate_policy(validation, rule),
         },
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "simple rule, threshold from train": {
+            "simple rule, train threshold": {
                 "color": OTHER_COLORS[0],
                 "marker": "*",
                 "markersize": 9,
                 "markeredgecolor": "white",
             },
         },
+        ylim=VALIDATION_YLIM,
     )
-    ax.set_title("Method D does not beat the simple rule")
     path = save_figure(ax.figure, "frontier_method_d")
     print(f"Wrote {path} and .png")
 
@@ -347,7 +348,6 @@ def main() -> None:
     fig = plot_fit_check(
         table[weighted], chosen[chosen["weight_by_margin"]], references
     )
-    fig.suptitle("Contexts weighted by margin", fontsize=9)
     path = save_figure(fig, "method_d_fit_check")
     print(f"Wrote {path} and .png")
 
