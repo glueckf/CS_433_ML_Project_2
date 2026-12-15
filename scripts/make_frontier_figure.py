@@ -18,6 +18,7 @@ matplotlib.use("Agg")  # write files only, never open a window
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.legend_handler import HandlerTuple
 
 from mlproject.baselines import (
     RULE_ACTION,
@@ -76,7 +77,7 @@ def main() -> None:
             "simple rule": threshold_frontier(
                 df, thresholds, RULE_FEATURE, RULE_ACTION
             ),
-            "binary direct-D2": threshold_frontier(
+            "direct-D2 rule": threshold_frontier(
                 df, d2_thresholds, RULE_FEATURE, RULE_D2_ACTION
             ),
             # The oracle knows each outcome, so it scores with the realized
@@ -128,7 +129,7 @@ def main() -> None:
                 "markersize": 9,
                 "markeredgecolor": "white",
             },
-            "binary direct-D2": {"color": OTHER_COLORS[1], "linestyle": "--"},
+            "direct-D2 rule": {"color": OTHER_COLORS[1], "linestyle": "--"},
             "direct-D2 rule, train threshold": {
                 "color": OTHER_COLORS[1],
                 "marker": "*",
@@ -153,7 +154,7 @@ def label_in_place(
 
     This figure goes into the main text at one column width. Labels next to
     the points save the space a full legend would need, so the legend keeps
-    only the simple rule and its chosen threshold.
+    only the two rules, each with its chosen threshold.
     """
     with plt.rc_context(STYLE):
         # Each fixed action gets its label where the curves leave room.
@@ -189,11 +190,18 @@ def label_in_place(
             va="center",
             color=REFERENCE_COLOR,
         )
+        # One entry per rule: its curve together with the star of the
+        # threshold chosen on train. Four entries would cover the curves.
         handles, labels = ax.get_legend_handles_labels()
-        keep = [labels.index(name) for name in ("simple rule", chosen)]
+        handles = dict(zip(labels, handles, strict=True))
+        rules = {
+            "simple rule": chosen,
+            "direct-D2 rule": "direct-D2 rule, train threshold",
+        }
         ax.legend(
-            [handles[i] for i in keep],
-            [labels[i] for i in keep],
+            [(handles[curve], handles[star]) for curve, star in rules.items()],
+            list(rules),
+            handler_map={tuple: HandlerTuple(ndivide=None)},
             loc="lower right",
             bbox_to_anchor=(1.0, 0.3),
             frameon=False,
