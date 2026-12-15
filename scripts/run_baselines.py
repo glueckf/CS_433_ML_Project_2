@@ -13,12 +13,14 @@ import pandas as pd
 
 from mlproject.baselines import (
     RULE_ACTION,
+    RULE_D2_ACTION,
     RULE_FEATURE,
     choose_threshold,
     fixed_policy,
     market_rows,
     oracle_policy,
     random_policy,
+    rule_held_out_policy,
     threshold_router,
 )
 from mlproject.config import RANDOM_SEED
@@ -58,6 +60,7 @@ def summarize_split(
     policies: dict[str, pd.Series],
     reference: str,
     split_seed: int,
+    split_label: str | None = None,
 ) -> pd.DataFrame:
     """Bootstrap a split's strategy metrics and shape them for the output CSV."""
     materialized = {
@@ -77,7 +80,7 @@ def summarize_split(
     intervals = summarize_bootstrap(estimates, draws, reference=reference)
 
     result: list[dict[str, object]] = []
-    split = "train" if df["split"].eq("train").all() else "validation"
+    split = split_label or ("train" if df["split"].eq("train").all() else "validation")
     for name in policies:
         row: dict[str, object] = {"split": split, "strategy": name}
         for metric in metrics:
@@ -98,7 +101,12 @@ def main() -> None:
     core = load_core()
     train = select_split(core, "train")
     validation = select_split(core, "validation")
+    development = select_split(core, "train", "validation")
     threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
+    # The D2 rule's final threshold is learned on train and carried to validation.
+    d2_threshold = choose_threshold(
+        train, feature=RULE_FEATURE, routed_action=RULE_D2_ACTION
+    )
 
     def strategies(df: pd.DataFrame, seed_offset: int) -> dict[str, pd.Series]:
         # Random choices are reproducible, with a separate stream for each
@@ -111,12 +119,30 @@ def main() -> None:
             "simple_rule": threshold_router(
                 df, threshold, feature=RULE_FEATURE, routed_action=RULE_ACTION
             ),
+            "binary_direct_D2": threshold_router(
+                df, d2_threshold, feature=RULE_FEATURE, routed_action=RULE_D2_ACTION
+            ),
             "oracle": oracle_policy(df),
             "market": pd.Series("market", index=df.index[:0]),
         }
 
     train_policies = strategies(train, 0)
     validation_policies = strategies(validation, 1)
+    # Cross-validated picks use a threshold learned without each held-out question.
+    d2_cv_policy = rule_held_out_policy(
+        development, feature=RULE_FEATURE, routed_action=RULE_D2_ACTION
+    )
+    # Keep fixed references in this bootstrap so the binary rule's CI is
+    # comparable to the same best-fixed reference used for train and validation.
+    d2_cv_policies = {
+        name: fixed_policy(development, action)
+        for name, action in (
+            ("always_direct", DIRECT_ACTION),
+            ("always_D2", "routed_D2_T2"),
+            ("always_D3", "routed_D3_T2"),
+        )
+    }
+    d2_cv_policies["binary_direct_D2_cv"] = d2_cv_policy
     fixed_names = ("always_direct", "always_D2", "always_D3")
     # Choose the reference using training Brier only, then keep that same fixed
     # option when reporting train and validation differences.
@@ -130,14 +156,29 @@ def main() -> None:
             summarize_split(
                 validation, validation_policies, best_fixed, RANDOM_SEED + 1
             ),
+            summarize_split(
+                development,
+                d2_cv_policies,
+                best_fixed,
+                RANDOM_SEED + 2,
+                split_label="cross_validation_train_validation",
+            ),
         ],
         ignore_index=True,
     )
     summaries["simple_rule_threshold"] = threshold
+    summaries["binary_direct_D2_threshold"] = d2_threshold
+    # CV learns a separate threshold per fold, so no single train threshold
+    # applies to the cross-validated result row.
+    cv_rows = summaries["split"].eq("cross_validation_train_validation")
+    summaries.loc[cv_rows, ["simple_rule_threshold", "binary_direct_D2_threshold"]] = (
+        pd.NA
+    )
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     summaries.to_csv(OUTPUT, index=False)
     print(f"Wrote {OUTPUT}")
     print(f"Selected simple-rule threshold on train: {threshold:.6g}")
+    print(f"Selected direct-versus-D2 threshold on train: {d2_threshold:.6g}")
     print(summaries[["split", "strategy", "brier", "cost"]].to_string(index=False))
 
 
