@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import itertools
 from functools import partial
-from pathlib import Path
 
 import matplotlib
 
@@ -41,6 +40,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
+from mlproject.config import RESULTS_DIR
 from mlproject.data import ACTIONS, CONTEXT_KEYS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -63,8 +63,6 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate, question_folds
 from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
-
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 # The one setting per model type that controls how flexible it is. A smaller
 # weight penalty alpha (Ridge, neural net) or tree leaf size, or a greater

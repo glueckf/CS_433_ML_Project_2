@@ -7,8 +7,6 @@ excluded from Git; the script is the reproducible source of that table.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pandas as pd
 
 from mlproject.baselines import (
@@ -23,7 +21,7 @@ from mlproject.baselines import (
     rule_held_out_policy,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED
+from mlproject.config import RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     bootstrap_metric_draws,
@@ -35,7 +33,7 @@ from mlproject.evaluation import (
 # question stay together in each bootstrap replicate.
 N_BOOT = 2_000
 # Keep output location independent of the shell's current working directory.
-OUTPUT = Path(__file__).resolve().parents[1] / "results" / "baselines.csv"
+OUTPUT = RESULTS_DIR / "baselines.csv"
 
 
 def policy_rows(df: pd.DataFrame, policy: pd.Series, name: str) -> pd.DataFrame:
