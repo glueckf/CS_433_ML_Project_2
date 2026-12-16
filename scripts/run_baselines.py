@@ -161,6 +161,7 @@ def main(cost: str = "agent_cost") -> None:
             ("always_D3", "routed_D3_T2"),
         )
     }
+    d2_cv_policies["simple_rule_cv"] = rule_held_out_policy(development)
     d2_cv_policies["binary_direct_D2_cv"] = d2_cv_policy
     fixed_names = ("always_direct", "always_D2", "always_D3")
     # Choose the reference using training Brier only, then keep that same fixed
