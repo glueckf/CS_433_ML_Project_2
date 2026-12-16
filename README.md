@@ -93,6 +93,40 @@ scikit-learn 1.9.1 [3] and Matplotlib 3.11.2 [4].
 4. J. D. Hunter, "Matplotlib: A 2D graphics environment", *Computing in
    Science & Engineering* 9(3), 2007.
 
+### Which script makes what
+
+To redo a single table or figure, run its script on its own, for example
+`python -m scripts.run_method_c`. The scripts below are in the order the
+`make` targets run them. The first six are `make reproduce`, the last one is
+`make check-neural-net`, and the rest are `make reproduce-all`.
+
+Tables go to `results/` as csv and figures to `reports/figures/` as pdf and
+png, unless a full path is given. `make_best_option_figures` reads method A's
+and C's tables, so run those two first. `run_method_a_cautious` reuses
+method A's table if it is there, which makes it quicker. Without it, the
+script writes its own `method_a_cautious_cv`.
+
+| Script                     | Tables                                                                    | Figures                                                                            | Time         |
+| -------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
+| `freeze_final_strategy`    | `models/final_rule.json`                                                  |                                                                                    | 20 s         |
+| `make_submission`          | `submissions/test_submission.csv`                                         |                                                                                    | 1 s          |
+| `make_data_figures`        |                                                                           | `data_cost_quality_by_model`, `data_brier_by_date`, `data_market_and_disagreement` | 5 s          |
+| `run_baselines`            | `baselines`                                                               |                                                                                    | 20 s         |
+| `make_frontier_figure`     |                                                                           | `frontier_baselines`                                                               | 10 s         |
+| `run_group_check`          | `group_check`                                                             |                                                                                    | 15 s         |
+| `run_method_a`             | `method_a_cv`, `method_a_validation`                                      | `frontier_method_a`, `method_a_fit_check`                                          | 8 min        |
+| `run_method_b`             | `method_b_cv`, `method_b_validation_frontier`, `method_b_bootstrap`       | `frontier_method_b`, `method_b_fit_vs_cv_lambda_*`                                 | 15 min       |
+| `run_method_c`             | `method_c_cv`, `method_c_validation`, `method_c_cycles`                   | `frontier_method_c`, `method_c_fit_check`                                          | 3 min        |
+| `run_method_d`             | `method_d_cv`, `method_d_validation`, `method_d_seeds`, `method_d_labels` | `frontier_method_d`, `method_d_fit_check`                                          | 7 min        |
+| `make_best_option_figures` | `best_option_gain`, `best_option_picks`                                   | `best_option_gain`, `best_option_picks`                                            | 30 s         |
+| `run_no_market`            | `no_market`                                                               | `no_market`                                                                        | 40 s         |
+| `run_per_llm`              | `per_llm`                                                                 | `per_llm_frontier`                                                                 | 15 min       |
+| `run_method_a_cautious`    | `method_a_cautious_validation`                                            | `frontier_method_a_cautious`                                                       | 8 to 12 min  |
+| `run_learning_curve`       | `learning_curve`                                                          | `learning_curve`                                                                   | 10 to 20 min |
+| `check_neural_net`         | `neural_net_sizes`, `neural_net_seeds`                                    |                                                                                    | 2 h          |
+
+The times are rough, from an Apple M1 Pro.
+
 ## Repository layout
 
 | Path                | Contents                                                      |
