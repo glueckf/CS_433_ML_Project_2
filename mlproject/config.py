@@ -28,9 +28,15 @@ RAW_DATA_FILES = (
     ROUTING_XLSX,
 )
 
-# Created on demand by whatever writes into them.
+# Created on demand by whatever writes into them. Results and submissions are
+# gitignored. Figures and the frozen final strategy in models/ are committed.
 SUBMISSIONS_DIR = ROOT / "submissions"
+RESULTS_DIR = ROOT / "results"
+MODELS_DIR = ROOT / "models"
 FIGURES_DIR = ROOT / "reports" / "figures"
+# The frozen final strategy, written by scripts/freeze_final_strategy.py and
+# read by scripts/make_submission.py.
+FINAL_RULE_JSON = MODELS_DIR / "final_rule.json"
 
 # Every source of randomness derives from this seed, so that results are
 # reproducible across machines and runs.

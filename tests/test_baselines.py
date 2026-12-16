@@ -10,11 +10,12 @@ from mlproject.baselines import (
     market_rows,
     oracle_policy,
     random_policy,
+    rule_scores,
     threshold_frontier,
     threshold_router,
 )
-from mlproject.data import DIRECT_ACTION
-from mlproject.evaluation import evaluate_policy
+from mlproject.data import DIRECT_ACTION, select_split
+from mlproject.evaluation import evaluate_policy, select_actions
 
 
 def test_oracle_picks_best_realized_brier(toy_train: pd.DataFrame) -> None:
@@ -107,3 +108,47 @@ def test_threshold_frontier_ends_at_the_fixed_policies(
     routed = evaluate_policy(toy_train, fixed_policy(toy_train, "routed_D3_T2"))
     assert curve.loc[np.inf, "brier"] == pytest.approx(direct["brier"])
     assert curve.loc[-np.inf, "cost"] == pytest.approx(routed["cost"])
+
+
+def test_rule_scores_are_group_means_on_each_side(toy_core: pd.DataFrame) -> None:
+    development = select_split(toy_core, "train", "validation")
+    scores = rule_scores(development, development, 0.15).set_index(
+        ["model", "question_id", "action"]
+    )
+    # Above 0.15: b/q2, a/q3 and b/q3, with D3 Brier 0.01, 0.16 and 0.04.
+    assert scores.loc[("b", "q2", "routed_D3_T2"), "predicted_brier"] == (
+        pytest.approx(0.07)
+    )
+    # Below: a/q1, a/q2 and b/q1, with direct Brier 0.16, 0.16 and 0.25.
+    assert scores.loc[("a", "q1", DIRECT_ACTION), "predicted_brier"] == (
+        pytest.approx(0.19)
+    )
+
+
+def test_rule_scores_costs(toy_core: pd.DataFrame) -> None:
+    development = select_split(toy_core, "train", "validation")
+    test = select_split(toy_core, "test")
+    scores = rule_scores(development, test, 0.15)
+    cost = scores.set_index("action")["predicted_agent_cost"]
+    # The direct cost is the known direct_agent_cost, the routed costs are the
+    # fixture's per-action costs, which are the same for every LLM.
+    assert cost.loc[DIRECT_ACTION].tolist() == pytest.approx([0.01, 0.01])
+    assert cost.loc["routed_D3_T2"].tolist() == pytest.approx([0.06, 0.06])
+    assert len(scores) == len(test)
+    assert not scores.isna().any().any()
+
+
+def test_rule_scores_pick_what_the_rule_picks(toy_core: pd.DataFrame) -> None:
+    development = select_split(toy_core, "train", "validation")
+    threshold = choose_threshold(development)
+    picks = select_actions(rule_scores(development, development, threshold), 0.0)
+    rule = threshold_router(development, threshold)
+    pd.testing.assert_series_equal(picks, rule.reindex(picks.index), check_names=False)
+
+
+def test_rule_scores_fill_an_empty_side(toy_core: pd.DataFrame) -> None:
+    development = select_split(toy_core, "train", "validation")
+    # Without b/q2, no fitting context is above 0.25, but b/q2 is.
+    fit_on = development[development["direct_market_disagreement"] <= 0.25]
+    scores = rule_scores(fit_on, development, 0.25)
+    assert not scores["predicted_brier"].isna().any()

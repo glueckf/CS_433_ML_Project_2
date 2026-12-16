@@ -37,7 +37,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED
+from mlproject.config import RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -61,10 +61,6 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate as cross_validate_rows
 from mlproject.validation import question_folds
-
-ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
-
 
 # Lambda is an operating preference, not a model hyperparameter.
 LAMBDA_GRID = np.round(np.arange(0, 5.0001, 0.25), 2)
@@ -426,9 +422,9 @@ def regenerate_frontier_from_saved_results() -> Path:
     train = select_split(core, "train")
     validation = select_split(core, "validation")
     val_curve = pd.read_csv(
-        RESULTS / "method_b_validation_frontier.csv", index_col="lam"
+        RESULTS_DIR / "method_b_validation_frontier.csv", index_col="lam"
     )
-    bootstrap = pd.read_csv(RESULTS / "method_b_bootstrap.csv", index_col=[0, 1])
+    bootstrap = pd.read_csv(RESULTS_DIR / "method_b_bootstrap.csv", index_col=[0, 1])
     threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
     return plot_method_b_frontier(val_curve, bootstrap, train, validation, threshold)
 
@@ -534,9 +530,9 @@ def main() -> None:
     val_curve, method_b_policies = validation_frontier(
         train, validation, cv_metrics, grid
     )
-    RESULTS.mkdir(exist_ok=True)
-    cv_metrics.to_csv(RESULTS / "method_b_cv.csv", index=False)
-    val_curve.to_csv(RESULTS / "method_b_validation_frontier.csv")
+    RESULTS_DIR.mkdir(exist_ok=True)
+    cv_metrics.to_csv(RESULTS_DIR / "method_b_cv.csv", index=False)
+    val_curve.to_csv(RESULTS_DIR / "method_b_validation_frontier.csv")
 
     # Use the same baselines and validation population as the original plot.
     threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
@@ -585,7 +581,7 @@ def main() -> None:
         }
     )
     bootstrap = bootstrap.join(versus_rule)
-    bootstrap.to_csv(RESULTS / "method_b_bootstrap.csv")
+    bootstrap.to_csv(RESULTS_DIR / "method_b_bootstrap.csv")
 
     figure = plot_method_b_frontier(val_curve, bootstrap, train, validation, threshold)
 
@@ -627,7 +623,7 @@ def main() -> None:
     fit_check_paths = ", ".join(map(str, fit_check_figures))
     print(
         f"Wrote {figure} and {fit_check_paths}, plus CV, validation, and "
-        f"bootstrap tables under {RESULTS}"
+        f"bootstrap tables under {RESULTS_DIR}"
     )
 
 

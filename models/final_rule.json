@@ -1,0 +1,40 @@
+{
+  "strategy": "simple rule",
+  "feature": "direct_market_disagreement",
+  "threshold": 0.37650000000000006,
+  "action_above_threshold": "routed_D3_T2",
+  "action_otherwise": "direct_D0_T2",
+  "chosen_by": "choose_threshold(): lowest mean Brier, ties to lower cost",
+  "fit_on": {
+    "splits": [
+      "train",
+      "validation"
+    ],
+    "questions": 185,
+    "contexts": 884
+  },
+  "checks": {
+    "validation_with_train_threshold": {
+      "threshold": 0.372,
+      "brier": 0.163791,
+      "cost_usd": 0.017481,
+      "share_D3": 0.2176,
+      "note": "threshold chosen on train only. Held out, as in the report."
+    },
+    "validation_with_frozen_threshold": {
+      "brier": 0.159295,
+      "cost_usd": 0.017427,
+      "share_D3": 0.2118,
+      "note": "validation is part of the fitting data. Not held out."
+    },
+    "cross_validation": {
+      "brier": 0.124514,
+      "cost_usd": 0.01945,
+      "share_D3": 0.2455,
+      "note": "5 folds by question, threshold chosen on the other 4."
+    }
+  },
+  "data_sha256": "8bc2fccf53b23fcfe2c00a298db0bee5e78f821d2b949d36a4ddbd5a1fe80fc5",
+  "git_commit": "612b3de1987847fb45c935f8ccb102add84f4492",
+  "code_differs_from_commit": false
+}

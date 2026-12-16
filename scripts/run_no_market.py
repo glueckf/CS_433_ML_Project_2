@@ -25,7 +25,6 @@ train. The table goes to ``results/no_market.csv`` and the figure to
 from __future__ import annotations
 
 from functools import partial
-from pathlib import Path
 
 import matplotlib
 
@@ -41,6 +40,7 @@ from mlproject.baselines import (
     market_rows,
     threshold_router,
 )
+from mlproject.config import RESULTS_DIR
 from mlproject.data import DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import bootstrap_draws, evaluate_policy, select_actions
 from mlproject.methods import (
@@ -63,7 +63,6 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate, question_folds
 
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 N_BOOT = 2_000
 LAM = 0.0
 # The rule's signal with and without the market.

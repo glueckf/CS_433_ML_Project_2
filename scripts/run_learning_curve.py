@@ -19,7 +19,6 @@ goes to ``results/learning_curve.csv`` and the figure to
 from __future__ import annotations
 
 from functools import partial
-from pathlib import Path
 
 import matplotlib
 
@@ -30,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 from mlproject.baselines import choose_threshold, fixed_policy, threshold_router
-from mlproject.config import RANDOM_SEED
+from mlproject.config import RANDOM_SEED, RESULTS_DIR
 from mlproject.data import DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import evaluate_policy, select_actions
 from mlproject.methods import fit_outcome_models, predict_action_scores
@@ -43,8 +42,6 @@ from mlproject.plotting import (
     save_figure,
 )
 from mlproject.validation import cross_validate, question_folds, subsample_folds
-
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
 N_REPEATS = 10

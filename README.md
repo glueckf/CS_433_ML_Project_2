@@ -46,11 +46,61 @@ from mlproject.config import CORE_ACTIONS_CSV
 df = pd.read_csv(CORE_ACTIONS_CSV)
 ```
 
+## Reproduce our results
+
+Every number and figure in the report comes from a script in `scripts/`.
+Once the data is in `data/`, one command runs them in the right order:
+
+```bash
+make reproduce       # about 2 minutes
+make reproduce-all   # about 3 hours
+```
+
+`make reproduce` is the fast core. It checks the data, freezes our final
+strategy, writes the test submission, and redoes the baselines and the data
+figures. `make reproduce-all` runs the core first, then the four methods and
+every extra study. The neural net check alone takes about 2 hours of that,
+and everything else about 1 hour.
+
+Our final strategy is the simple rule. It answers directly, and escalates to
+D3 when the direct answer is far from the market price. The scripts write:
+
+- the frozen rule to `models/final_rule.json`, which is committed,
+- the filled test template to `submissions/test_submission.csv`,
+- tables to `results/` and figures to `reports/figures/`.
+
+A rerun should only change the commit hash in `models/final_rule.json`. If
+the threshold changes too, the data or the code has changed.
+
+Random forest results differ slightly between Apple silicon (arm64) and
+Intel or AMD machines (x86), with the same code and seed. The report's
+numbers and figures come from an x86 machine. On a Mac, expect the random
+forest rows and the figures that show them to move a little. Method B even
+picks a different cost penalty there (λ = 0.25 instead of 0), so a rerun on
+a Mac adds a figure `method_b_fit_vs_cv_lambda_0.25`.
+
+The timings above are from an Apple M1 Pro. We used Python 3.13 and the
+versions pinned in `requirements.txt`: NumPy 2.5.5 [1], pandas 3.1.1 [2],
+scikit-learn 1.9.1 [3] and Matplotlib 3.11.2 [4].
+
+1. C. R. Harris et al., "Array programming with NumPy", *Nature* 585, 2020.
+2. W. McKinney, "Data structures for statistical computing in Python",
+   *Proc. 9th Python in Science Conf.*, 2010.
+3. F. Pedregosa et al., "Scikit-learn: Machine learning in Python", *JMLR*
+   12, 2011.
+4. J. D. Hunter, "Matplotlib: A 2D graphics environment", *Computing in
+   Science & Engineering* 9(3), 2007.
+
 ## Repository layout
 
 | Path                | Contents                                                      |
 | ------------------- | ------------------------------------------------------------- |
 | `mlproject/`        | Shared, tested code. `config.py` holds paths and the seed     |
+| `scripts/`          | One script per method or study, run by `make reproduce-all`   |
+| `models/`           | The frozen final strategy                                     |
+| `reports/figures/`  | The report's figures                                          |
+| `results/`          | Tables the scripts write (gitignored)                         |
+| `submissions/`      | The filled test template (gitignored)                         |
 | `exploratory/`      | Notebooks for exploration (committed without outputs)         |
 | `tests/`            | Unit tests and repository checks                              |
 | `data/`             | The downloaded dataset (gitignored) and its checksum manifest |

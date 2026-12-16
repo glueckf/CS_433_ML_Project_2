@@ -30,7 +30,6 @@ seeds. The figure, one panel per LLM, goes to
 from __future__ import annotations
 
 from functools import partial
-from pathlib import Path
 
 import matplotlib
 
@@ -41,7 +40,7 @@ import numpy as np
 import pandas as pd
 
 from mlproject.baselines import choose_threshold, fixed_policy, threshold_router
-from mlproject.config import RANDOM_SEED
+from mlproject.config import RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, MODELS, load_core, select_split
 from mlproject.evaluation import (
     bootstrap_draws,
@@ -65,8 +64,6 @@ from mlproject.plotting import (
     save_figure,
 )
 from mlproject.validation import cross_validate, leave_one_llm_out, question_folds
-
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 # The best size per estimator from results/method_a_cv.csv (#12): one model
 # per option, CSV features only.
