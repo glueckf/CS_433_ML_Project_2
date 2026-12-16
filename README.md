@@ -49,18 +49,20 @@ df = pd.read_csv(CORE_ACTIONS_CSV)
 ## Reproduce our results
 
 Every number and figure in the report comes from a script in `scripts/`.
-Once the data is in `data/`, one command runs them in the right order:
+Once the data is in `data/`, three commands run them in the right order:
 
 ```bash
-make reproduce       # about 2 minutes
-make reproduce-all   # about 3 hours
+make reproduce          # about 2 minutes
+make reproduce-all      # about 1 hour
+make check-neural-net   # about 2 hours
 ```
 
 `make reproduce` is the fast core. It checks the data, freezes our final
 strategy, writes the test submission, and redoes the baselines and the data
 figures. `make reproduce-all` runs the core first, then the four methods and
-every extra study. The neural net check alone takes about 2 hours of that,
-and everything else about 1 hour.
+every extra study but one. The neural net check alone takes about 2 hours,
+so it has its own target, `make check-neural-net`. Run it only if you need
+its two tables.
 
 Our final strategy is the simple rule. It answers directly, and escalates to
 D3 when the direct answer is far from the market price. The scripts write:
@@ -96,7 +98,7 @@ scikit-learn 1.9.1 [3] and Matplotlib 3.11.2 [4].
 | Path                | Contents                                                      |
 | ------------------- | ------------------------------------------------------------- |
 | `mlproject/`        | Shared, tested code. `config.py` holds paths and the seed     |
-| `scripts/`          | One script per method or study, run by `make reproduce-all`   |
+| `scripts/`          | One script per method or study, run by the `make` targets     |
 | `models/`           | The frozen final strategy                                     |
 | `reports/figures/`  | The report's figures                                          |
 | `results/`          | Tables the scripts write (gitignored)                         |
