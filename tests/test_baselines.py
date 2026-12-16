@@ -11,6 +11,7 @@ from mlproject.baselines import (
     oracle_policy,
     random_policy,
     rule_scores,
+    short_threshold,
     threshold_frontier,
     threshold_router,
 )
@@ -75,6 +76,19 @@ def test_threshold_functions_share_their_defaults(toy_train: pd.DataFrame) -> No
         toy_train, threshold, feature=RULE_FEATURE, routed_action=RULE_ACTION
     )
     pd.testing.assert_series_equal(threshold_router(toy_train, threshold), explicit)
+
+
+def test_short_threshold_rounds_inside_the_gap(toy_train: pd.DataFrame) -> None:
+    # Disagreement on train is 0, 0.6 - 0.5, 0.5 - 0.4 and 0.3. The middle
+    # two come out as 0.09999999999999998, and the gap above them ends at 0.3.
+    exact = 0.6 - 0.5
+    short = short_threshold(toy_train, exact)
+    assert short == 0.2
+    pd.testing.assert_series_equal(
+        threshold_router(toy_train, short), threshold_router(toy_train, exact)
+    )
+    assert short_threshold(toy_train, -np.inf) == -np.inf
+    assert short_threshold(toy_train, 0.3) == 0.3
 
 
 def test_market_rows_are_reference_forecasts(toy_train: pd.DataFrame) -> None:
