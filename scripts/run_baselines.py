@@ -3,9 +3,16 @@
 Run from the repository root with ``python -m scripts.run_baselines``. The
 generated CSV is a derived result under ``results/`` and is intentionally
 excluded from Git; the script is the reproducible source of that table.
+
+``--cost total_cost`` repeats the comparison with the contamination filter's
+cost included (issue #22). The policies stay the same, only the cost column
+used for evaluation changes, and the table goes to its own CSV.
 """
 
 from __future__ import annotations
+
+import argparse
+from pathlib import Path
 
 import pandas as pd
 
@@ -32,19 +39,28 @@ from mlproject.evaluation import (
 # Resample whole questions so results from different models on the same
 # question stay together in each bootstrap replicate.
 N_BOOT = 2_000
-# Keep output location independent of the shell's current working directory.
-OUTPUT = RESULTS_DIR / "baselines.csv"
+# Realized cost columns the comparison can be scored with.
+COSTS = ("agent_cost", "total_cost")
 
 
-def policy_rows(df: pd.DataFrame, policy: pd.Series, name: str) -> pd.DataFrame:
+def output_path(cost: str) -> Path:
+    """CSV for one cost column. The agent-cost table keeps its old name."""
+    name = "baselines.csv" if cost == "agent_cost" else f"baselines_{cost}.csv"
+    return RESULTS_DIR / name
+
+
+def policy_rows(
+    df: pd.DataFrame, policy: pd.Series, name: str, cost: str = "agent_cost"
+) -> pd.DataFrame:
     """Build per-context metrics for the shared bootstrap helper.
 
     The market reference is calculated separately because it is not one of the
-    router's selectable actions.
+    router's selectable actions. ``cost`` picks the realized cost column that
+    becomes the ``cost`` metric.
     """
     rows = market_rows(df) if name == "market" else chosen_rows(df, policy).copy()
 
-    rows["cost"] = rows["agent_cost"]
+    rows["cost"] = rows[cost]
     for action in ACTIONS:
         rows[f"share_{action}"] = (rows["action"] == action).astype(float)
     metrics = ["question_id", "brier", "cost"] + [
@@ -59,10 +75,11 @@ def summarize_split(
     reference: str,
     split_seed: int,
     split_label: str | None = None,
+    cost: str = "agent_cost",
 ) -> pd.DataFrame:
     """Bootstrap a split's strategy metrics and shape them for the output CSV."""
     materialized = {
-        name: policy_rows(df, policy, name) for name, policy in policies.items()
+        name: policy_rows(df, policy, name, cost) for name, policy in policies.items()
     }
     metrics = (
         "brier",
@@ -94,8 +111,12 @@ def summarize_split(
     return pd.DataFrame(result)
 
 
-def main() -> None:
-    """Build strategy policies and write the summary CSV."""
+def main(cost: str = "agent_cost") -> None:
+    """Build strategy policies and write the summary CSV for one cost column.
+
+    Thresholds and the oracle are chosen exactly as for ``agent_cost``, so a
+    ``total_cost`` run changes only how the same picks are scored.
+    """
     core = load_core()
     train = select_split(core, "train")
     validation = select_split(core, "validation")
@@ -150,9 +171,9 @@ def main() -> None:
     )
     summaries = pd.concat(
         [
-            summarize_split(train, train_policies, best_fixed, RANDOM_SEED),
+            summarize_split(train, train_policies, best_fixed, RANDOM_SEED, cost=cost),
             summarize_split(
-                validation, validation_policies, best_fixed, RANDOM_SEED + 1
+                validation, validation_policies, best_fixed, RANDOM_SEED + 1, cost=cost
             ),
             summarize_split(
                 development,
@@ -160,10 +181,12 @@ def main() -> None:
                 best_fixed,
                 RANDOM_SEED + 2,
                 split_label="cross_validation_train_validation",
+                cost=cost,
             ),
         ],
         ignore_index=True,
     )
+    summaries["cost_column"] = cost
     summaries["simple_rule_threshold"] = threshold
     summaries["binary_direct_D2_threshold"] = d2_threshold
     # CV learns a separate threshold per fold, so no single train threshold
@@ -172,13 +195,21 @@ def main() -> None:
     summaries.loc[cv_rows, ["simple_rule_threshold", "binary_direct_D2_threshold"]] = (
         pd.NA
     )
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    summaries.to_csv(OUTPUT, index=False)
-    print(f"Wrote {OUTPUT}")
+    output = output_path(cost)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    summaries.to_csv(output, index=False)
+    print(f"Wrote {output}")
     print(f"Selected simple-rule threshold on train: {threshold:.6g}")
     print(f"Selected direct-versus-D2 threshold on train: {d2_threshold:.6g}")
     print(summaries[["split", "strategy", "brier", "cost"]].to_string(index=False))
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--cost",
+        choices=COSTS,
+        default="agent_cost",
+        help="Realized cost column used to score the policies.",
+    )
+    main(parser.parse_args().cost)
