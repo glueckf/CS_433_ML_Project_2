@@ -415,19 +415,6 @@ def plot_method_b_frontier(
     return save_figure(ax.figure, "frontier_method_b")
 
 
-def regenerate_frontier_from_saved_results() -> Path:
-    """Recreate the validation frontier from saved CSVs without refitting CV."""
-    core = load_core()
-    train = select_split(core, "train")
-    validation = select_split(core, "validation")
-    val_curve = pd.read_csv(
-        RESULTS_DIR / "method_b_validation_frontier.csv", index_col="lam"
-    )
-    bootstrap = pd.read_csv(RESULTS_DIR / "method_b_bootstrap.csv", index_col=[0, 1])
-    threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
-    return plot_method_b_frontier(val_curve, bootstrap, train, validation, threshold)
-
-
 def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataFrame:
     """Run shared grouped CV using Method B's estimator and candidate settings.
 
