@@ -18,7 +18,9 @@ setup:  ## Create .venv, install all dependencies, install git hooks
 	$(BIN)/pip install --upgrade pip
 	$(BIN)/pip install -r requirements-dev.txt
 	$(BIN)/pip install -e . --no-deps
-	$(BIN)/pre-commit install
+	@# A zip of the repository has no .git folder, so there is nothing to hook into.
+	@if [ -e .git ]; then $(BIN)/pre-commit install; \
+	else echo "No .git folder, so no git hooks. The code runs fine without them."; fi
 	@echo "Done. Activate with: source $(VENV)/bin/activate"
 
 data:  ## Download the dataset from the GitHub release into data/ and verify it
