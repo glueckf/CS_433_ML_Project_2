@@ -23,7 +23,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED, RESULTS_DIR
+from mlproject.config import N_BOOT, RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -231,7 +231,7 @@ def validation_report(core: pd.DataFrame, variants: pd.DataFrame) -> None:
         )
 
     # Shared question resamples make the ordinary/cautious comparison paired.
-    estimates, draws = bootstrap_draws(validation, policies, n_boot=2_000)
+    estimates, draws = bootstrap_draws(validation, policies, n_boot=N_BOOT)
     report = pd.concat(
         [
             bootstrap_table(estimates, draws, "simple rule", "rule"),
