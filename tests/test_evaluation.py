@@ -182,3 +182,24 @@ def test_best_within_budget_chooses_on_another_curve() -> None:
     best = best_within_budget(validation, budget=0.03, choose_on=train)
     assert best.name == 0
     assert best["brier"] == pytest.approx(0.30)
+
+
+def test_policies_work_with_actions_outside_the_core_three() -> None:
+    # Two contexts, two actions with tied Brier. The oracle must pick the
+    # action listed first, and chosen_rows must accept actions of the data.
+    df = pd.DataFrame(
+        {
+            "model": ["m"] * 4,
+            "question_id": ["q1", "q1", "q2", "q2"],
+            "action": ["routed_D5_T2", "direct_D0_T1"] * 2,
+            "brier": [0.1, 0.1, 0.3, 0.2],
+            "agent_cost": [0.1, 0.01, 0.1, 0.01],
+        }
+    )
+    actions = ("direct_D0_T1", "routed_D5_T2")
+
+    policy = oracle_policy(df, actions=actions)
+
+    assert policy.tolist() == ["direct_D0_T1", "direct_D0_T1"]
+    always_d5 = policy.replace("direct_D0_T1", "routed_D5_T2")
+    assert chosen_rows(df, always_d5)["brier"].tolist() == [0.1, 0.3]
