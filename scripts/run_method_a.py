@@ -41,7 +41,7 @@ from mlproject.baselines import (
     threshold_router,
 )
 from mlproject.config import N_BOOT, RESULTS_DIR
-from mlproject.data import ACTIONS, CONTEXT_KEYS, DIRECT_ACTION, load_core, select_split
+from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
     bootstrap_draws,
@@ -49,7 +49,7 @@ from mlproject.evaluation import (
     frontier,
     select_actions,
 )
-from mlproject.methods import fit_outcome_models, predict_action_scores
+from mlproject.methods import brier_error, fit_outcome_models, predict_action_scores
 from mlproject.plotting import (
     ACTION_LABELS,
     DOUBLE_COLUMN,
@@ -99,14 +99,6 @@ LAMBDAS = np.r_[0.0, np.geomspace(0.1, 100, 30)]
 def estimator_label(estimator: str) -> str:
     """Name of a model type in figures, for example ``random forest``."""
     return "neural net" if estimator == "mlp" else estimator.replace("_", " ")
-
-
-def brier_error(scores: pd.DataFrame, df: pd.DataFrame) -> float:
-    """Mean squared error of the predicted Brier, averaged over the folds."""
-    keys = [*CONTEXT_KEYS, "action"]
-    rows = scores.merge(df[[*keys, "brier"]], on=keys, validate="many_to_one")
-    squared = (rows["predicted_brier"] - rows["brier"]) ** 2
-    return float(squared.groupby(rows["fold"]).mean().mean())
 
 
 def cross_validation_table(

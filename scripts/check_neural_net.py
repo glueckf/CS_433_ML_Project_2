@@ -32,9 +32,8 @@ from sklearn.exceptions import ConvergenceWarning
 from mlproject.config import RESULTS_DIR
 from mlproject.data import load_core, select_split
 from mlproject.evaluation import evaluate_policy, select_actions
-from mlproject.methods import fit_outcome_models, predict_action_scores
+from mlproject.methods import brier_error, fit_outcome_models, predict_action_scores
 from mlproject.validation import cross_validate, question_folds
-from scripts.run_method_a import brier_error
 
 HIDDEN_LAYERS = [(16,), (64,), (256,), (64, 64), (128, 128, 128)]
 ALPHAS = [0.1, 1, 10, 30, 100]
