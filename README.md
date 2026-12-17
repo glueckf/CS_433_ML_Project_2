@@ -5,12 +5,9 @@ directly, or route to an Orchestrator with delegation budget `D=2` or `D=3`)
 and improve the held-out forecasting quality-cost frontier compared with any
 fixed budget or a binary router?
 
-The full project description is in [proposal.md](proposal.md) (PDF:
-[group_3_multibudget_router_proposal.pdf](group_3_multibudget_router_proposal.pdf)).
+The full project description is in [proposal.md](proposal.md).
 Where the data comes from is documented in
 [DATA_PROVENANCE.md](DATA_PROVENANCE.md).
-The four policy-learning formulations and their objectives are summarized in
-[POLICY_METHODS.md](POLICY_METHODS.md).
 
 ## Getting started
 
@@ -206,10 +203,6 @@ make check        # lint + tests, the same checks CI runs
 In a clone, `make setup` also installs the pre-commit git hooks. They lint
 your code and strip notebook outputs on every commit. `make data` does the
 download and the checksum check from above in one step.
-
-Then read [WORKFLOW.md](WORKFLOW.md) before your first pull request.
-To pick a task, see [issues_guide/](issues_guide/README.md): every task is an
-issue on the [project board](https://github.com/users/glueckf/projects/1/views/2).
 
 All paths are defined in `mlproject/config.py`. Import them from there rather
 than writing relative paths, so the same code works from notebooks, scripts,
