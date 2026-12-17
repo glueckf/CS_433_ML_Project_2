@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+from pathlib import Path
 
 import pandas as pd
 
@@ -53,19 +54,29 @@ FIT_SPLITS = ("train", "validation")
 
 
 def git_state() -> dict[str, object]:
-    """The commit the code ran from, and whether the code differs from it."""
+    """The commit the code ran from, and whether the code differs from it.
+
+    Both are None without git, for example when the code runs from a zip of
+    the repository. The frozen rule itself does not depend on them.
+    """
+    no_git = {"git_commit": None, "code_differs_from_commit": None}
 
     def git(*args: str) -> str:
         return subprocess.run(
             ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True
         ).stdout.strip()
 
-    return {
-        "git_commit": git("rev-parse", "HEAD"),
-        "code_differs_from_commit": bool(
-            git("status", "--porcelain", "--", "mlproject", "scripts")
-        ),
-    }
+    try:
+        top = git("rev-parse", "--show-toplevel")
+        commit = git("rev-parse", "HEAD")
+        changes = git("status", "--porcelain", "--", "mlproject", "scripts")
+    except (OSError, subprocess.CalledProcessError):
+        return no_git
+    # A zip unpacked inside some other repository would report that one's
+    # commit, which says nothing about this code.
+    if Path(top).resolve() != ROOT.resolve():
+        return no_git
+    return {"git_commit": commit, "code_differs_from_commit": bool(changes)}
 
 
 def scores(df: pd.DataFrame, threshold: float) -> dict[str, float]:
