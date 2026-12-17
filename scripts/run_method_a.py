@@ -35,13 +35,11 @@ import pandas as pd
 from mlproject.baselines import (
     choose_threshold,
     fixed_policy,
-    market_rows,
     rule_held_out,
-    threshold_frontier,
     threshold_router,
 )
 from mlproject.config import RESULTS_DIR
-from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
+from mlproject.data import DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
     evaluate_policy,
@@ -50,20 +48,16 @@ from mlproject.evaluation import (
 )
 from mlproject.methods import brier_error, fit_outcome_models, predict_action_scores
 from mlproject.plotting import (
-    ACTION_LABELS,
     DOUBLE_COLUMN,
     OTHER_COLORS,
     REFERENCE_COLOR,
     STYLE,
-    VALIDATION_YLIM,
-    plot_frontier,
     save_figure,
 )
 from mlproject.reporting import (
-    ORACLE_LAMBDAS,
     cost_budgets,
+    plot_validation_frontier,
     print_validation_table,
-    rule_thresholds,
     validation_table,
 )
 from mlproject.validation import cross_validate, question_folds
@@ -309,32 +303,7 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
     # One curve per estimator: the feature set with the lower held-out error.
     best = chosen.loc[chosen.groupby("estimator")["held_out_error"].idxmin()]
     shown = {variant_name(v): curves[variant_name(v)] for _, v in best.iterrows()}
-    fixed = {
-        ACTION_LABELS[a]: evaluate_policy(validation, fixed_policy(validation, a))
-        for a in ACTIONS
-    }
-    rule_curve = threshold_frontier(validation, rule_thresholds(train, threshold))
-    oracle = frontier(
-        validation, validation, ORACLE_LAMBDAS, brier_col="brier", cost_col="agent_cost"
-    )
-    ax = plot_frontier(
-        curves={"simple rule": rule_curve, **shown, "oracle (hindsight)": oracle},
-        points={
-            **fixed,
-            "simple rule, train threshold": evaluate_policy(validation, rule),
-        },
-        references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
-        styles={
-            "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "simple rule, train threshold": {
-                "color": OTHER_COLORS[0],
-                "marker": "*",
-                "markersize": 9,
-                "markeredgecolor": "white",
-            },
-        },
-        ylim=VALIDATION_YLIM,
-    )
+    ax = plot_validation_frontier(train, validation, threshold, shown)
     path = save_figure(ax.figure, "frontier_method_a")
     print(f"Wrote {path} and .png")
 

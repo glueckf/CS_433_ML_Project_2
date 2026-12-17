@@ -10,10 +10,30 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 
-from mlproject.baselines import RULE_FEATURE, fixed_policy
+from mlproject.baselines import (
+    RULE_FEATURE,
+    fixed_policy,
+    market_rows,
+    threshold_frontier,
+    threshold_router,
+)
 from mlproject.config import N_BOOT
-from mlproject.evaluation import bootstrap_draws, evaluate_policy, summarize_bootstrap
+from mlproject.data import ACTIONS
+from mlproject.evaluation import (
+    bootstrap_draws,
+    evaluate_policy,
+    frontier,
+    summarize_bootstrap,
+)
+from mlproject.plotting import (
+    ACTION_LABELS,
+    OTHER_COLORS,
+    REFERENCE_COLOR,
+    VALIDATION_YLIM,
+    plot_frontier,
+)
 
 # Cost penalties for the oracle curve, in Brier points per USD. At 0 the
 # oracle ignores cost. At 100 it still routes 5% of validation contexts, where
@@ -127,4 +147,54 @@ def print_validation_table(table: pd.DataFrame) -> None:
                 ),
             }
         ).to_string()
+    )
+
+
+def plot_validation_frontier(
+    train: pd.DataFrame,
+    validation: pd.DataFrame,
+    threshold: float,
+    curves: dict[str, pd.DataFrame],
+) -> Axes:
+    """Draw a method's curves on validation next to the baselines.
+
+    The baselines are the simple rule (curve and train threshold as a star),
+    the three fixed options, the market and the hindsight oracle. Methods A,
+    C and D all draw this figure. Only their own curves differ.
+
+    Args:
+        train: Training rows, which set the points along the rule's curve.
+        validation: Validation rows, on which everything is drawn.
+        threshold: The rule's threshold chosen on train.
+        curves: The method's curves from ``frontier()``, keyed by legend label.
+
+    Returns:
+        The axes, ready for ``save_figure()``.
+    """
+    rule = threshold_router(validation, threshold)
+    fixed = {
+        ACTION_LABELS[a]: evaluate_policy(validation, fixed_policy(validation, a))
+        for a in ACTIONS
+    }
+    rule_curve = threshold_frontier(validation, rule_thresholds(train, threshold))
+    oracle = frontier(
+        validation, validation, ORACLE_LAMBDAS, brier_col="brier", cost_col="agent_cost"
+    )
+    return plot_frontier(
+        curves={"simple rule": rule_curve, **curves, "oracle (hindsight)": oracle},
+        points={
+            **fixed,
+            "simple rule, train threshold": evaluate_policy(validation, rule),
+        },
+        references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
+        styles={
+            "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
+            "simple rule, train threshold": {
+                "color": OTHER_COLORS[0],
+                "marker": "*",
+                "markersize": 9,
+                "markeredgecolor": "white",
+            },
+        },
+        ylim=VALIDATION_YLIM,
     )
