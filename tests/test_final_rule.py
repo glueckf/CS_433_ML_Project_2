@@ -3,9 +3,16 @@
 import json
 import math
 
+import pandas as pd
 from conftest import requires_data
 
-from mlproject.baselines import RULE_ACTION, RULE_FEATURE, choose_threshold
+from mlproject.baselines import (
+    RULE_ACTION,
+    RULE_FEATURE,
+    choose_threshold,
+    short_threshold,
+    threshold_router,
+)
 from mlproject.config import FINAL_RULE_JSON
 from mlproject.data import DIRECT_ACTION, load_core, select_split
 
@@ -30,4 +37,18 @@ def test_frozen_threshold_matches_a_refit() -> None:
     # rerun scripts/freeze_final_strategy.py and check the report numbers.
     rule = frozen()
     fit_on = select_split(load_core(), *rule["fit_on"]["splits"])
-    assert choose_threshold(fit_on) == rule["threshold"]
+    assert short_threshold(fit_on, choose_threshold(fit_on)) == rule["threshold"]
+
+
+@requires_data
+def test_short_threshold_keeps_the_picks() -> None:
+    # The stored threshold is shortened. It must still pick exactly what the
+    # unshortened one picks, on the fitting data and on the test split.
+    rule = frozen()
+    core = load_core()
+    fit_on = select_split(core, *rule["fit_on"]["splits"])
+    exact = choose_threshold(fit_on)
+    for df in (fit_on, select_split(core, "test")):
+        pd.testing.assert_series_equal(
+            threshold_router(df, rule["threshold"]), threshold_router(df, exact)
+        )

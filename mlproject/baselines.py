@@ -125,6 +125,42 @@ def choose_threshold(
     return float(min(ranked, key=lambda row: (row[0], row[1], row[2]))[2])
 
 
+def short_threshold(
+    df: pd.DataFrame, threshold: float, feature: str = RULE_FEATURE
+) -> float:
+    """A short decimal that makes the same picks on ``df`` as ``threshold``.
+
+    `choose_threshold()` returns one of the data values, and its last digits
+    can differ between machines (0.37650000000000006 on one, 0.3765 on
+    another). Plain rounding can move the context that sits exactly on the
+    threshold to the other side. So we round the middle of the gap between
+    the threshold and the next larger value of ``feature``. Every number in
+    that gap gives the same picks on ``df``, and the middle stays clear of
+    last-digit differences.
+
+    Args:
+        df: The rows the threshold was chosen on.
+        threshold: A threshold from `choose_threshold()`.
+        feature: The rule's pre-routing signal.
+
+    Returns:
+        The middle of that gap, rounded to the fewest decimals that stay
+        inside it. Infinite thresholds, and thresholds at or above every
+        value, come back as is.
+    """
+    signal = contexts(df)[feature]
+    above = signal[signal > threshold]
+    if not np.isfinite(threshold) or above.empty:
+        return float(threshold)
+    upper = float(above.min())
+    middle = (threshold + upper) / 2
+    for decimals in range(1, 16):
+        candidate = round(middle, decimals)
+        if threshold <= candidate < upper:
+            return candidate
+    return float(threshold)
+
+
 def rule_held_out_policy(
     development: pd.DataFrame,
     feature: str = RULE_FEATURE,

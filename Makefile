@@ -1,5 +1,5 @@
 .PHONY: help setup data lint format test check check-data hash-data clean \
-	reproduce reproduce-all
+	reproduce reproduce-all check-neural-net
 
 PY ?= python3.13
 VENV := .venv
@@ -51,9 +51,8 @@ reproduce: check-data  ## Final strategy, test submission and baselines (about 2
 	$(RUN)run_group_check
 
 # Everything else, in an order that respects what reads what: the cautious
-# version and the best-option figures read method A's and C's tables. The
-# neural net check goes last because it takes longest.
-reproduce-all: reproduce  ## Everything: also methods A to D and every study (hours, see README)
+# version and the best-option figures read method A's and C's tables.
+reproduce-all: reproduce  ## Also methods A to D and every study (about 1 hour, see README)
 	$(RUN)run_method_a
 	$(RUN)run_method_b
 	$(RUN)run_method_c
@@ -63,6 +62,9 @@ reproduce-all: reproduce  ## Everything: also methods A to D and every study (ho
 	$(RUN)run_per_llm
 	$(RUN)run_method_a_cautious
 	$(RUN)run_learning_curve
+
+# Kept out of reproduce-all because it alone takes about 2 hours.
+check-neural-net: check-data  ## The neural net size and seed check (about 2 hours)
 	$(RUN)check_neural_net
 
 check-data:  ## Verify the dataset matches the committed manifest

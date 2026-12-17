@@ -1,10 +1,10 @@
 {
   "strategy": "simple rule",
   "feature": "direct_market_disagreement",
-  "threshold": 0.37650000000000006,
+  "threshold": 0.377,
   "action_above_threshold": "routed_D3_T2",
   "action_otherwise": "direct_D0_T2",
-  "chosen_by": "choose_threshold(): lowest mean Brier, ties to lower cost",
+  "chosen_by": "choose_threshold(): lowest mean Brier, ties to lower cost. Shortened by short_threshold(), same picks.",
   "fit_on": {
     "splits": [
       "train",
@@ -35,6 +35,6 @@
     }
   },
   "data_sha256": "8bc2fccf53b23fcfe2c00a298db0bee5e78f821d2b949d36a4ddbd5a1fe80fc5",
-  "git_commit": "612b3de1987847fb45c935f8ccb102add84f4492",
+  "git_commit": "f0053d2ac7bd0b7908ba7528eed89a3bf2095884",
   "code_differs_from_commit": false
 }

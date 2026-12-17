@@ -4,7 +4,9 @@ Run from the repository root:
 
     python -m scripts.check_neural_net
 
-It takes about half an hour, mostly for the biggest nets.
+It takes about 2 hours on an M1 Pro Mac, mostly for the biggest nets. So it
+has its own target, ``make check-neural-net``, and is not part of
+``make reproduce-all``.
 
 The first check asks whether a bigger net does better. It cross-validates
 wider and deeper nets over a range of weight penalties ``alpha``, on the same

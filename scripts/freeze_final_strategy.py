@@ -10,8 +10,10 @@ beats it, so submitting a learned one would contradict our own results.
 
 The script chooses the rule's threshold with ``choose_threshold()`` on train
 and validation together (185 questions). Once nothing is tuned any more, more
-data gives a steadier threshold, as suggested in #8. It writes the threshold
-to ``models/final_rule.json``, which is committed and read by
+data gives a steadier threshold, as suggested in #8. ``short_threshold()``
+then shortens it to the fewest decimals that keep the same picks, so every
+machine writes the same number. The threshold goes to
+``models/final_rule.json``, which is committed and read by
 ``scripts/make_submission.py``.
 
 The file also holds three checks, so the frozen number never stands alone:
@@ -39,6 +41,7 @@ from mlproject.baselines import (
     RULE_FEATURE,
     choose_threshold,
     rule_held_out,
+    short_threshold,
     threshold_router,
 )
 from mlproject.config import CORE_ACTIONS_CSV, FINAL_RULE_JSON, ROOT
@@ -87,7 +90,9 @@ def freeze() -> dict[str, object]:
     train = select_split(core, "train")
     validation = select_split(core, "validation")
 
-    threshold = choose_threshold(fit_on)
+    # Stored as a short decimal with the same picks, so reruns on different
+    # machines write the same file (#55 review).
+    threshold = short_threshold(fit_on, choose_threshold(fit_on))
     train_threshold = choose_threshold(train)
     return {
         "strategy": "simple rule",
@@ -95,7 +100,10 @@ def freeze() -> dict[str, object]:
         "threshold": threshold,
         "action_above_threshold": RULE_ACTION,
         "action_otherwise": DIRECT_ACTION,
-        "chosen_by": "choose_threshold(): lowest mean Brier, ties to lower cost",
+        "chosen_by": (
+            "choose_threshold(): lowest mean Brier, ties to lower cost. "
+            "Shortened by short_threshold(), same picks."
+        ),
         "fit_on": {
             "splits": list(FIT_SPLITS),
             "questions": int(fit_on["question_id"].nunique()),
