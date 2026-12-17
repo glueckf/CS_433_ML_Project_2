@@ -33,6 +33,7 @@ from mlproject.data_overview import (
     hindsight_best_shares,
     market_vs_direct,
     mean_by_action,
+    shift_toward_market,
 )
 from mlproject.plotting import (
     ACTION_COLORS,
@@ -229,6 +230,10 @@ def main() -> None:
     # Not a figure, but quoted in the report text.
     print("\nShare of contexts where each action was best in hindsight:")
     print(hindsight_best_shares(dev, by="model").round(2))
+    # Also quoted in the Discussion: far from the market, D3 mostly moves the
+    # direct forecast towards it.
+    print("\nDistance to the market and share of moves towards it:")
+    print(shift_toward_market(dev).round(3).T)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from mlproject.data_overview import (
     hindsight_best_shares,
     market_vs_direct,
     mean_by_action,
+    shift_toward_market,
 )
 
 D2, D3 = ACTIONS[1], ACTIONS[2]
@@ -95,3 +96,16 @@ def test_gain_by_disagreement(toy_dev: pd.DataFrame) -> None:
     assert table[f"gain_{D3}"].tolist() == pytest.approx(
         [(0.16 + 0.15 - 0.09) / 3, (-0.07 + 0.45) / 2, 0.03]
     )
+
+
+def test_shift_toward_market(toy_dev: pd.DataFrame) -> None:
+    # Far (disagreement > 0.15): b/q2, a/q3, b/q3. D3 moves away from the
+    # market on b/q2 (0.2 to 0.1) and towards it on a/q3 and b/q3.
+    table = shift_toward_market(toy_dev, threshold=0.15)
+    assert table["n_contexts"].tolist() == [3, 3]
+    assert table.loc["far", f"toward_{D3}"] == pytest.approx(2 / 3)
+    assert table.loc["far", f"distance_{DIRECT_ACTION}"] == pytest.approx(0.7 / 3)
+    assert table.loc["far", f"distance_{D3}"] == pytest.approx(0.8 / 3)
+    # Near: only a/q2 moves towards it. b/q1 starts at the market, so no move
+    # counts as towards it.
+    assert table.loc["near", f"toward_{D3}"] == pytest.approx(1 / 3)
