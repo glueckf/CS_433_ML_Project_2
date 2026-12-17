@@ -7,6 +7,8 @@ and answer four questions:
 * How often was each action the best one in hindsight?
 * Where is the market a better forecast than the direct answer?
 * Does upgrading pay off more when the direct answer disagrees with the market?
+* Do the routed actions move towards the market when the direct answer is far
+  from it?
 
 Every function needs realized outcomes, so it only accepts train and
 validation rows. All averages are over contexts (one model on one question),
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import numpy as np
 import pandas as pd
 
 from mlproject.baselines import oracle_policy
@@ -26,6 +29,10 @@ from mlproject.data import ACTIONS, CONTEXT_KEYS, DIRECT_ACTION, contexts, to_wi
 # ``direct_market_disagreement`` = |p_direct - p_market|. 0.35 is roughly the
 # cut-off the simple routing rule picks (PR #27, issue #8).
 DISAGREEMENT_BINS = (0.0, 0.1, 0.2, 0.35, 0.5, 1.0)
+
+# Contexts with a larger disagreement count as far from the market in the
+# report's Discussion, where D2 and D3 gain the most (Figure 4b).
+FAR_FROM_MARKET = 0.4
 
 
 def _require_outcomes(df: pd.DataFrame) -> None:
@@ -157,4 +164,48 @@ def gain_by_disagreement(
     grouped = table.groupby("disagreement_bin", observed=True)
     result = grouped[["direct_brier", *gain_columns]].mean()
     result.insert(0, "n_contexts", grouped.size())
+    return result
+
+
+def shift_toward_market(
+    df: pd.DataFrame, threshold: float = FAR_FROM_MARKET
+) -> pd.DataFrame:
+    """How far each action's forecast is from the market, near and far from it.
+
+    A routed action moves towards the market when its forecast changes the
+    direct forecast in the market's direction. It does not have to end up
+    closer than the direct forecast was.
+
+    Args:
+        df: The core table (train and/or validation rows).
+        threshold: Contexts with ``direct_market_disagreement`` above this are
+            "far", the rest "near".
+
+    Returns:
+        One row per group (``near``, ``far``) with ``n_contexts``, one
+        ``distance_<action>`` column per action (mean |p_action - p_market|)
+        and one ``toward_<action>`` column per routed action (share of
+        contexts where it moves towards the market).
+    """
+    _require_outcomes(df)
+    table = contexts(df)
+    forecasts = to_wide(df, values=("forecast_probability",)).reindex(table.index)
+    forecasts = forecasts["forecast_probability"]
+    market = table["external_market_probability"]
+    direct = forecasts[DIRECT_ACTION]
+
+    columns = {}
+    for action in ACTIONS:
+        columns[f"distance_{action}"] = (forecasts[action] - market).abs()
+    for action in ACTIONS[1:]:
+        step = forecasts[action] - direct
+        # sign() is 0 for no change, so an unchanged forecast never counts.
+        columns[f"toward_{action}"] = (step != 0) & (
+            np.sign(step) == np.sign(market - direct)
+        )
+    values = pd.DataFrame(columns, index=table.index)
+
+    group = np.where(table["direct_market_disagreement"] > threshold, "far", "near")
+    result = values.groupby(group).mean().reindex(["near", "far"])
+    result.insert(0, "n_contexts", values.groupby(group).size())
     return result
