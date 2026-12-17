@@ -59,8 +59,7 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
-from mlproject.validation import cross_validate as cross_validate_rows
-from mlproject.validation import question_folds
+from mlproject.validation import cross_validate, question_folds
 
 # Lambda is an operating preference, not a model hyperparameter.
 LAMBDA_GRID = np.round(np.arange(0, 5.0001, 0.25), 2)
@@ -415,7 +414,9 @@ def plot_method_b_frontier(
     return save_figure(ax.figure, "frontier_method_b")
 
 
-def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataFrame:
+def cross_validate_candidates(
+    development: pd.DataFrame, grid: list[Candidate]
+) -> pd.DataFrame:
     """Run shared grouped CV using Method B's estimator and candidate settings.
 
     Args:
@@ -459,7 +460,7 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
                 seed=next(fold_seeds),
             )
 
-        held_out, in_sample = cross_validate_rows(
+        held_out, in_sample = cross_validate(
             development, fit_one, predict_incremental_scores, folds
         )
         # In-sample scores repeat a question for each fold model that trained
@@ -510,7 +511,7 @@ def main() -> None:
     development = select_split(core, "train", "validation")
     grid = candidates()
 
-    cv_metrics = cross_validate(development, grid)
+    cv_metrics = cross_validate_candidates(development, grid)
     operating_lambdas = choose_operating_lambdas(development, cv_metrics)
     bootstrap_lambdas = tuple(dict.fromkeys(operating_lambdas.values()))
     val_curve, method_b_policies = validation_frontier(
