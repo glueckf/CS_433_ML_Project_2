@@ -123,6 +123,7 @@ script writes its own `method_a_cautious_cv`.
 | `run_per_llm`              | `per_llm`                                                                 | `per_llm_frontier`                                                                 | 15 min       |
 | `run_method_a_cautious`    | `method_a_cautious_validation`                                            | `frontier_method_a_cautious`                                                       | 8 to 12 min  |
 | `run_learning_curve`       | `learning_curve`                                                          | `learning_curve`                                                                   | 10 to 20 min |
+| `run_six_actions`          | `six_action_coverage`, `six_actions`                                      |                                                                                    | 35 s         |
 | `check_neural_net`         | `neural_net_sizes`, `neural_net_seeds`                                    |                                                                                    | 2 h          |
 
 The times are rough, from an Apple M1 Pro.
