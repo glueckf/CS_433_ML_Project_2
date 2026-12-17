@@ -37,7 +37,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED, RESULTS_DIR
+from mlproject.config import N_BOOT, RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -65,7 +65,6 @@ from mlproject.validation import question_folds
 # Lambda is an operating preference, not a model hyperparameter.
 LAMBDA_GRID = np.round(np.arange(0, 5.0001, 0.25), 2)
 # Budgets are defined using training outcomes; CV selects the lambda per budget.
-N_BOOT = 2_000
 
 
 @dataclass(frozen=True)

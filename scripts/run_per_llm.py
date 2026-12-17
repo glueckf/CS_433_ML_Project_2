@@ -40,7 +40,7 @@ import numpy as np
 import pandas as pd
 
 from mlproject.baselines import choose_threshold, fixed_policy, threshold_router
-from mlproject.config import RANDOM_SEED, RESULTS_DIR
+from mlproject.config import N_BOOT, RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, MODELS, load_core, select_split
 from mlproject.evaluation import (
     bootstrap_draws,
@@ -94,7 +94,6 @@ FOLD_SEEDS = RANDOM_SEED + np.arange(5)
 # Wide enough that even DeepSeek, where routing costs a fraction of a cent,
 # ends at always direct.
 LAMBDAS = np.r_[0.0, np.geomspace(0.1, 1_000, 40)]
-N_BOOT = 2_000
 # Drawn in the figure. The forest predicted the Brier best in #12.
 SHOWN = "A, random forest"
 

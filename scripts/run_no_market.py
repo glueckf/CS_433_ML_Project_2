@@ -40,7 +40,7 @@ from mlproject.baselines import (
     market_rows,
     threshold_router,
 )
-from mlproject.config import RESULTS_DIR
+from mlproject.config import N_BOOT, RESULTS_DIR
 from mlproject.data import DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import bootstrap_draws, evaluate_policy, select_actions
 from mlproject.methods import (
@@ -63,7 +63,6 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate, question_folds
 
-N_BOOT = 2_000
 LAM = 0.0
 # The rule's signal with and without the market.
 RULE_FEATURE = {True: "direct_market_disagreement", False: "direct_uncertainty"}

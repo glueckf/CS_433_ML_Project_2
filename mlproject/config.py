@@ -41,3 +41,7 @@ FINAL_RULE_JSON = MODELS_DIR / "final_rule.json"
 # Every source of randomness derives from this seed, so that results are
 # reproducible across machines and runs.
 RANDOM_SEED = 42
+
+# Bootstrap replicates for every confidence range we report. Each replicate
+# resamples whole questions.
+N_BOOT = 2_000

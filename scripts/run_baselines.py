@@ -28,7 +28,7 @@ from mlproject.baselines import (
     rule_held_out_policy,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED, RESULTS_DIR
+from mlproject.config import N_BOOT, RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     bootstrap_metric_draws,
@@ -36,9 +36,6 @@ from mlproject.evaluation import (
     summarize_bootstrap,
 )
 
-# Resample whole questions so results from different models on the same
-# question stay together in each bootstrap replicate.
-N_BOOT = 2_000
 # Realized cost columns the comparison can be scored with.
 COSTS = ("agent_cost", "total_cost")
 

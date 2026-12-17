@@ -40,7 +40,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import RESULTS_DIR
+from mlproject.config import N_BOOT, RESULTS_DIR
 from mlproject.data import ACTIONS, CONTEXT_KEYS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -90,7 +90,6 @@ SIZES = {
 VARIANT_COLUMNS = ["estimator", "new_features", "per_option"]
 # Cost penalties in Brier points per USD. At 100 every variant stays direct.
 LAMBDAS = np.r_[0.0, np.geomspace(0.1, 100, 30)]
-N_BOOT = 2_000
 
 
 def estimator_label(estimator: str) -> str:
