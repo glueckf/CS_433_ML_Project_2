@@ -70,9 +70,13 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
+from mlproject.reporting import (
+    ORACLE_LAMBDAS,
+    bootstrap_table,
+    in_range,
+    rule_thresholds,
+)
 from mlproject.validation import cross_validate, question_folds
-from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
-from scripts.run_method_a import bootstrap_table, in_range
 
 # The one setting per model type that controls how flexible it is. The tree
 # gets more flexible as max_depth grows, the forest as min_samples_leaf falls.

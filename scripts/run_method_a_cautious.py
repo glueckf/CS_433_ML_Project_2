@@ -44,17 +44,20 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
+from mlproject.reporting import (
+    ORACLE_LAMBDAS,
+    bootstrap_table,
+    in_range,
+    rule_thresholds,
+)
 from mlproject.validation import question_folds
-from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
 from scripts.run_method_a import (
     LAMBDAS,
     SIZES,
-    bootstrap_table,
     choose_lambdas,
     choose_variants,
     cross_validation_table,
     fit_variant,
-    in_range,
     variant_name,
 )
 

@@ -16,7 +16,6 @@ import matplotlib
 matplotlib.use("Agg")  # write files only, never open a window
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 from matplotlib.legend_handler import HandlerTuple
 
@@ -40,25 +39,9 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
+from mlproject.reporting import ORACLE_LAMBDAS, rule_thresholds
 
-# Cost penalties for the oracle curve, in Brier points per USD. At 0 the
-# oracle ignores cost. At 100 it still routes 5% of validation contexts, where
-# routing fixes a badly wrong answer.
-ORACLE_LAMBDAS = np.r_[0.0, np.geomspace(0.1, 100, 40)]
 BUDGET_ACTION = "routed_D2_T2"
-
-
-def rule_thresholds(train: pd.DataFrame, chosen: float) -> np.ndarray:
-    """Thresholds for the simple-rule curve, from always-D3 to always-direct.
-
-    Quantiles of the training signal give evenly spaced points along the
-    curve. The two infinities add the end points. The threshold picked by
-    ``choose_threshold()`` is added too, so that ``best_within_budget()`` can
-    land on the same point as the star instead of a neighbour on the grid.
-    """
-    signal = train.drop_duplicates(["model", "question_id"])[RULE_FEATURE]
-    quantiles = np.quantile(signal, np.linspace(0, 1, 41))
-    return np.r_[-np.inf, np.unique(np.r_[quantiles, chosen]), np.inf]
 
 
 def main() -> None:

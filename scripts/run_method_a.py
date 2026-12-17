@@ -48,7 +48,6 @@ from mlproject.evaluation import (
     evaluate_policy,
     frontier,
     select_actions,
-    summarize_bootstrap,
 )
 from mlproject.methods import fit_outcome_models, predict_action_scores
 from mlproject.plotting import (
@@ -61,8 +60,13 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
+from mlproject.reporting import (
+    ORACLE_LAMBDAS,
+    bootstrap_table,
+    in_range,
+    rule_thresholds,
+)
 from mlproject.validation import cross_validate, question_folds
-from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
 
 # The one setting per model type that controls how flexible it is. A smaller
 # weight penalty alpha (Ridge, neural net) or tree leaf size, or a greater
@@ -274,33 +278,6 @@ def choose_lambdas(
     return {
         name: best_within_budget(curve, budget).name for name, budget in budgets.items()
     }
-
-
-def bootstrap_table(
-    estimates: pd.DataFrame, draws: pd.DataFrame, reference: str, short: str
-) -> pd.DataFrame:
-    """Brier and cost per policy with ranges, and the difference to a reference.
-
-    The differences are in the columns ending in ``_vs_<short>``.
-    """
-    summary = summarize_bootstrap(estimates, draws, reference=reference)
-    columns = {}
-    for metric in ("brier", "cost"):
-        part = summary.xs(metric, level="metric")
-        columns[metric] = part["estimate"]
-        columns[f"{metric}_low"] = part["ci_low"]
-        columns[f"{metric}_high"] = part["ci_high"]
-        columns[f"{metric}_vs_{short}"] = part["diff"]
-        columns[f"{metric}_vs_{short}_low"] = part["diff_low"]
-        columns[f"{metric}_vs_{short}_high"] = part["diff_high"]
-    return pd.DataFrame(columns)
-
-
-def in_range(row: pd.Series, column: str) -> str:
-    """Format a number with its range, for example ``0.164 [0.112, 0.223]``."""
-    style = "+.3f" if "_vs_" in column else ".3f"
-    low, high = row[f"{column}_low"], row[f"{column}_high"]
-    return f"{row[column]:{style}} [{low:{style}}, {high:{style}}]"
 
 
 def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
