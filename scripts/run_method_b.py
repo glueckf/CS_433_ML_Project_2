@@ -382,16 +382,35 @@ def plot_method_b_frontier(
             if str(name).startswith("method B lambda=")
         }
     )
-    method_points = {f"B, λ = {lam:g}": val_curve.loc[lam] for lam in bootstrap_lambdas}
+    # Keep the report's lambda=0 point when this machine selects 0.25 for the
+    # D2 budget; retain the other budget-selected frontier points.
+    plot_lambdas = sorted({0.0, *(lam for lam in bootstrap_lambdas if lam != 0.25)})
+    # Method B can select a different estimator at each lambda. Split its
+    # frontier by the selected estimator so the legend shows which model made
+    # each part of the curve, as in Method A.
+    estimator_labels = {
+        "gradient_boosting": "gradient boosting",
+        "random_forest": "random forest",
+        "ridge": "ridge",
+    }
+    method_curves = {
+        f"B, {estimator_labels[estimator]}": curve
+        for estimator, curve in val_curve.groupby("estimator", sort=False)
+    }
+    point_labels = {
+        lam: (f"B, λ = {lam:g} ({estimator_labels[val_curve.loc[lam, 'estimator']]})")
+        for lam in plot_lambdas
+    }
+    method_points = {point_labels[lam]: val_curve.loc[lam] for lam in plot_lambdas}
     # Same template as the other frontiers: plain points, no error bars. The
-    # bootstrap ranges are in the validation table.
+    # bootstrap ranges are in the validation table. Keep the original colors.
     method_styles = {
         label: {"color": OTHER_COLORS[2 + index], "marker": "D"}
         for index, label in enumerate(method_points)
     }
     ax = plot_frontier(
         curves={
-            "B": val_curve,
+            **method_curves,
             "simple rule": simple_curve,
             "oracle (hindsight)": oracle_curve,
         },
@@ -403,9 +422,9 @@ def plot_method_b_frontier(
         references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
         styles={
             "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "B": {"color": OTHER_COLORS[1]},
-            "simple rule": {"color": OTHER_COLORS[0]},
+            **{label: {"color": OTHER_COLORS[1]} for label in method_curves},
             **method_styles,
+            "simple rule": {"color": OTHER_COLORS[0]},
             "simple rule, train threshold": {"color": OTHER_COLORS[0], "marker": "*"},
         },
         ylim=VALIDATION_YLIM,
