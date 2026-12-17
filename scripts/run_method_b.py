@@ -37,7 +37,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED, RESULTS_DIR
+from mlproject.config import N_BOOT, RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -59,13 +59,11 @@ from mlproject.plotting import (
     plot_frontier,
     save_figure,
 )
-from mlproject.validation import cross_validate as cross_validate_rows
-from mlproject.validation import question_folds
+from mlproject.validation import cross_validate, question_folds
 
 # Lambda is an operating preference, not a model hyperparameter.
 LAMBDA_GRID = np.round(np.arange(0, 5.0001, 0.25), 2)
 # Budgets are defined using training outcomes; CV selects the lambda per budget.
-N_BOOT = 2_000
 
 
 @dataclass(frozen=True)
@@ -416,20 +414,9 @@ def plot_method_b_frontier(
     return save_figure(ax.figure, "frontier_method_b")
 
 
-def regenerate_frontier_from_saved_results() -> Path:
-    """Recreate the validation frontier from saved CSVs without refitting CV."""
-    core = load_core()
-    train = select_split(core, "train")
-    validation = select_split(core, "validation")
-    val_curve = pd.read_csv(
-        RESULTS_DIR / "method_b_validation_frontier.csv", index_col="lam"
-    )
-    bootstrap = pd.read_csv(RESULTS_DIR / "method_b_bootstrap.csv", index_col=[0, 1])
-    threshold = choose_threshold(train, feature=RULE_FEATURE, routed_action=RULE_ACTION)
-    return plot_method_b_frontier(val_curve, bootstrap, train, validation, threshold)
-
-
-def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataFrame:
+def cross_validate_candidates(
+    development: pd.DataFrame, grid: list[Candidate]
+) -> pd.DataFrame:
     """Run shared grouped CV using Method B's estimator and candidate settings.
 
     Args:
@@ -473,7 +460,7 @@ def cross_validate(development: pd.DataFrame, grid: list[Candidate]) -> pd.DataF
                 seed=next(fold_seeds),
             )
 
-        held_out, in_sample = cross_validate_rows(
+        held_out, in_sample = cross_validate(
             development, fit_one, predict_incremental_scores, folds
         )
         # In-sample scores repeat a question for each fold model that trained
@@ -524,7 +511,7 @@ def main() -> None:
     development = select_split(core, "train", "validation")
     grid = candidates()
 
-    cv_metrics = cross_validate(development, grid)
+    cv_metrics = cross_validate_candidates(development, grid)
     operating_lambdas = choose_operating_lambdas(development, cv_metrics)
     bootstrap_lambdas = tuple(dict.fromkeys(operating_lambdas.values()))
     val_curve, method_b_policies = validation_frontier(

@@ -16,9 +16,9 @@ from __future__ import annotations
 import pandas as pd
 
 from mlproject.baselines import fixed_policy, rule_held_out_policy
+from mlproject.config import RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import bootstrap_group_means, chosen_rows
-from scripts.run_method_a import RESULTS_DIR
 
 D3_ACTION = ACTIONS[2]
 

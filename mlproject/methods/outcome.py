@@ -19,7 +19,7 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 
 from mlproject.config import RANDOM_SEED
-from mlproject.data import ACTIONS
+from mlproject.data import ACTIONS, CONTEXT_KEYS
 from mlproject.estimators import make_regressor
 from mlproject.features import build_option_features
 from mlproject.methods.common import (
@@ -178,3 +178,11 @@ def _predict_multi_output(
         if rows.any():
             predictions[rows] = option_model.predict(x[rows])
     return predictions
+
+
+def brier_error(scores: pd.DataFrame, df: pd.DataFrame) -> float:
+    """Mean squared error of the predicted Brier, averaged over the folds."""
+    keys = [*CONTEXT_KEYS, "action"]
+    rows = scores.merge(df[[*keys, "brier"]], on=keys, validate="many_to_one")
+    squared = (rows["predicted_brier"] - rows["brier"]) ** 2
+    return float(squared.groupby(rows["fold"]).mean().mean())

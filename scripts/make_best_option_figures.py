@@ -38,6 +38,7 @@ import pandas as pd
 from matplotlib.ticker import MultipleLocator, PercentFormatter
 
 from mlproject.baselines import rule_held_out_policy
+from mlproject.config import N_BOOT, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, contexts, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -58,7 +59,6 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate, question_folds
 from scripts import run_method_a, run_method_c
-from scripts.run_method_a import N_BOOT, RESULTS_DIR
 
 # Bin edges close to the quartiles of the 884 contexts, rounded so the labels
 # are easy to read. Both features run from 0 to 1.
@@ -77,7 +77,7 @@ ROUTED = ACTIONS[1:]
 SHORT = {"routed_D2_T2": "D2", "routed_D3_T2": "D3"}
 
 
-def context_table(df: pd.DataFrame) -> pd.DataFrame:
+def binned_gain_table(df: pd.DataFrame) -> pd.DataFrame:
     """One row per context with its group columns and the gain of each option.
 
     ``gain_D2`` is the direct answer's Brier minus D2's Brier, so a positive
@@ -269,7 +269,7 @@ def picks_table(
     """Per group and strategy: share not answered directly, and gain over direct.
 
     Args:
-        table: Output of :func:`context_table`.
+        table: Output of :func:`binned_gain_table`.
         df: The core rows of the same contexts.
         picks: Strategy name to policy.
 
@@ -338,7 +338,7 @@ def main() -> None:
     """Draw both figures and save their numbers."""
     core = load_core()
     development = select_split(core, "train", "validation")
-    table = context_table(development)
+    table = binned_gain_table(development)
 
     gains = gain_table(table)
     RESULTS_DIR.mkdir(exist_ok=True)

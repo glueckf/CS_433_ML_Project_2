@@ -36,16 +36,14 @@ import pandas as pd
 from mlproject.baselines import (
     choose_threshold,
     fixed_policy,
-    market_rows,
-    threshold_frontier,
+    rule_held_out,
     threshold_router,
 )
+from mlproject.config import RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
-    bootstrap_draws,
     evaluate_policy,
-    frontier,
     select_actions,
 )
 from mlproject.methods import (
@@ -54,22 +52,15 @@ from mlproject.methods import (
     predict_cost_sensitive_scores,
 )
 from mlproject.plotting import (
-    ACTION_LABELS,
-    OTHER_COLORS,
-    REFERENCE_COLOR,
-    VALIDATION_YLIM,
-    plot_frontier,
     save_figure,
 )
-from mlproject.validation import cross_validate, question_folds
-from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
-from scripts.run_method_a import (
-    N_BOOT,
-    RESULTS_DIR,
-    bootstrap_table,
-    in_range,
-    rule_held_out,
+from mlproject.reporting import (
+    cost_budgets,
+    plot_validation_frontier,
+    print_validation_table,
+    validation_table,
 )
+from mlproject.validation import cross_validate, question_folds
 from scripts.run_method_c import (
     LAMBDAS,
     SIZE_SETTING,
@@ -184,12 +175,7 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
     threshold = choose_threshold(train)
     rule = threshold_router(validation, threshold)
     rule_cv = rule_held_out(development)
-    budgets = {
-        "best Brier within the D2 budget": evaluate_policy(
-            development, fixed_policy(development, "routed_D2_T2")
-        )["cost"],
-        "best Brier within the rule's cost": rule_cv["cost"],
-    }
+    budgets = cost_budgets(development, rule_cv["cost"])
 
     curves, picked_for, settings_of = {}, {}, {}
     policies = {
@@ -221,31 +207,9 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
                 filter(None, [picked_for.get(label), budget])
             )
 
-    estimates, draws = bootstrap_draws(validation, policies, n_boot=N_BOOT)
-    table = pd.concat(
-        [
-            bootstrap_table(estimates, draws, "simple rule", "rule"),
-            bootstrap_table(estimates, draws, "always direct", "direct").filter(
-                like="_vs_"
-            ),
-            pd.Series(picked_for, name="picked_for"),
-        ],
-        axis=1,
-    )
+    table = validation_table(validation, policies, picked_for)
     table.to_csv(RESULTS_DIR / "method_d_validation.csv")
-    print("\nValidation, Brier with 95% bootstrap ranges:")
-    print(
-        pd.DataFrame(
-            {
-                "Brier": table.apply(lambda r: in_range(r, "brier"), axis=1),
-                "cost": table["cost"].map("${:.4f}".format),
-                "vs. rule": table.apply(lambda r: in_range(r, "brier_vs_rule"), axis=1),
-                "vs. direct": table.apply(
-                    lambda r: in_range(r, "brier_vs_direct"), axis=1
-                ),
-            }
-        ).to_string()
-    )
+    print_validation_table(table)
 
     seed_table(train, validation, settings_of)
 
@@ -253,32 +217,7 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
     mean_loss = chosen.groupby(VARIANT)["held_out_loss"].mean()
     best = mean_loss.groupby(level="estimator").idxmin()
     shown = {variant_name(*key): curves[variant_name(*key)] for key in best}
-    fixed = {
-        ACTION_LABELS[a]: evaluate_policy(validation, fixed_policy(validation, a))
-        for a in ACTIONS
-    }
-    rule_curve = threshold_frontier(validation, rule_thresholds(train, threshold))
-    oracle = frontier(
-        validation, validation, ORACLE_LAMBDAS, brier_col="brier", cost_col="agent_cost"
-    )
-    ax = plot_frontier(
-        curves={"simple rule": rule_curve, **shown, "oracle (hindsight)": oracle},
-        points={
-            **fixed,
-            "simple rule, train threshold": evaluate_policy(validation, rule),
-        },
-        references={"market (no agent cost)": market_rows(validation)["brier"].mean()},
-        styles={
-            "oracle (hindsight)": {"color": REFERENCE_COLOR, "linestyle": "--"},
-            "simple rule, train threshold": {
-                "color": OTHER_COLORS[0],
-                "marker": "*",
-                "markersize": 9,
-                "markeredgecolor": "white",
-            },
-        },
-        ylim=VALIDATION_YLIM,
-    )
+    ax = plot_validation_frontier(train, validation, threshold, shown)
     path = save_figure(ax.figure, "frontier_method_d")
     print(f"Wrote {path} and .png")
 

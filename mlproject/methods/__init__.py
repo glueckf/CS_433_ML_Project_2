@@ -41,6 +41,7 @@ from mlproject.methods.incremental import (
 )
 from mlproject.methods.outcome import (
     OutcomeModels,
+    brier_error,
     fit_outcome_models,
     predict_action_scores,
 )
@@ -53,6 +54,7 @@ from mlproject.methods.pairwise import (
 
 __all__ = [
     "SCORE_COLUMNS",
+    "brier_error",
     "cautious_scores",
     "cautious_scores_grid",
     "CostSensitiveModels",

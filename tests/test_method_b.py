@@ -7,7 +7,7 @@ from scripts.run_method_b import (
     Candidate,
     candidates,
     choose_operating_lambdas,
-    cross_validate,
+    cross_validate_candidates,
     validation_frontier,
 )
 
@@ -54,7 +54,7 @@ def test_method_b_cross_validation_uses_train_and_validation_questions(
     development = _development_data(toy_train)
     candidate = Candidate("ridge smoke test", "ridge", {"alpha": 1.0}, False)
 
-    metrics = cross_validate(development, [candidate])
+    metrics = cross_validate_candidates(development, [candidate])
     assert len(metrics) == len(LAMBDA_GRID)
     assert metrics["selected"].all()
     assert metrics[["train_brier", "cv_brier", "cv_loss"]].notna().all().all()
@@ -70,7 +70,7 @@ def test_method_b_cross_validation_selects_and_scores_a_candidate(
     )
     candidate = Candidate("ridge smoke test", "ridge", {"alpha": 1.0}, False)
 
-    metrics = cross_validate(development, [candidate])
+    metrics = cross_validate_candidates(development, [candidate])
 
     assert len(metrics) == len(LAMBDA_GRID)
     assert metrics["selected"].all()
