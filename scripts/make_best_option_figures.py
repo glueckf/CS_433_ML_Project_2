@@ -38,7 +38,7 @@ import pandas as pd
 from matplotlib.ticker import MultipleLocator, PercentFormatter
 
 from mlproject.baselines import rule_held_out_policy
-from mlproject.config import N_BOOT
+from mlproject.config import N_BOOT, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, contexts, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -59,7 +59,6 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate, question_folds
 from scripts import run_method_a, run_method_c
-from scripts.run_method_a import RESULTS_DIR
 
 # Bin edges close to the quartiles of the 884 contexts, rounded so the labels
 # are easy to read. Both features run from 0 to 1.

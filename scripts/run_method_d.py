@@ -37,10 +37,11 @@ from mlproject.baselines import (
     choose_threshold,
     fixed_policy,
     market_rows,
+    rule_held_out,
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import N_BOOT
+from mlproject.config import N_BOOT, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -64,12 +65,7 @@ from mlproject.plotting import (
 )
 from mlproject.validation import cross_validate, question_folds
 from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
-from scripts.run_method_a import (
-    RESULTS_DIR,
-    bootstrap_table,
-    in_range,
-    rule_held_out,
-)
+from scripts.run_method_a import bootstrap_table, in_range
 from scripts.run_method_c import (
     LAMBDAS,
     SIZE_SETTING,

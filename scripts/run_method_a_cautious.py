@@ -23,7 +23,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import RANDOM_SEED
+from mlproject.config import RANDOM_SEED, RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
@@ -48,7 +48,6 @@ from mlproject.validation import question_folds
 from scripts.make_frontier_figure import ORACLE_LAMBDAS, rule_thresholds
 from scripts.run_method_a import (
     LAMBDAS,
-    RESULTS_DIR,
     SIZES,
     bootstrap_table,
     choose_lambdas,
