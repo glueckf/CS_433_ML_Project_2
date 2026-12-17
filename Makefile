@@ -46,6 +46,7 @@ reproduce: check-data  ## Final strategy, test submission and baselines (about 2
 	$(RUN)make_submission
 	$(RUN)make_data_figures
 	$(RUN)run_baselines
+	$(RUN)run_baselines --cost total_cost
 	$(RUN)make_frontier_figure
 	$(RUN)run_group_check
 

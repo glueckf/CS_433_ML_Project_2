@@ -256,7 +256,8 @@ def market_rows(df: pd.DataFrame) -> pd.DataFrame:
 
     The market forecast is not one of the router's selectable actions. Its
     Brier score is calculated directly from the market probability and outcome,
-    and its agent cost is zero. This is an evaluation baseline only.
+    and all its cost columns are zero because no agent or filter runs. This is
+    an evaluation baseline only.
 
     Args:
         df: A train or validation subset with observed outcomes.
@@ -267,7 +268,7 @@ def market_rows(df: pd.DataFrame) -> pd.DataFrame:
     """
     rows = df[df["action"] == DIRECT_ACTION].copy()
     rows["brier"] = (rows["external_market_probability"] - rows["y"]) ** 2
-    rows["agent_cost"] = 0.0
+    rows[["agent_cost", "filter_cost", "total_cost"]] = 0.0
     rows["action"] = "market"
     return rows
 

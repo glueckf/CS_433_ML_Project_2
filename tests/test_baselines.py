@@ -98,7 +98,7 @@ def test_market_rows_are_reference_forecasts(toy_train: pd.DataFrame) -> None:
     assert rows["action"].eq("market").all()
     # The fixture's market probability is 0.5 and every outcome is binary.
     assert rows["brier"].eq(0.25).all()
-    assert rows["agent_cost"].eq(0.0).all()
+    assert rows[["agent_cost", "filter_cost", "total_cost"]].eq(0.0).all().all()
 
 
 def test_random_policy_is_reproducible(toy_train: pd.DataFrame) -> None:
