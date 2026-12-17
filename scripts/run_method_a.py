@@ -40,11 +40,10 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.config import N_BOOT, RESULTS_DIR
+from mlproject.config import RESULTS_DIR
 from mlproject.data import ACTIONS, DIRECT_ACTION, load_core, select_split
 from mlproject.evaluation import (
     best_within_budget,
-    bootstrap_draws,
     evaluate_policy,
     frontier,
     select_actions,
@@ -62,9 +61,10 @@ from mlproject.plotting import (
 )
 from mlproject.reporting import (
     ORACLE_LAMBDAS,
-    bootstrap_table,
-    in_range,
+    cost_budgets,
+    print_validation_table,
     rule_thresholds,
+    validation_table,
 )
 from mlproject.validation import cross_validate, question_folds
 
@@ -285,12 +285,7 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
         f"\nSimple rule on the held-out folds: Brier {rule_cv['brier']:.4f}, ", end=""
     )
     print(f"cost ${rule_cv['cost']:.4f}")
-    budgets = {
-        "best Brier within the D2 budget": evaluate_policy(
-            development, fixed_policy(development, "routed_D2_T2")
-        )["cost"],
-        "best Brier within the rule's cost": rule_cv["cost"],
-    }
+    budgets = cost_budgets(development, rule_cv["cost"])
 
     curves, policies, picked_for = {}, {}, {}
     policies["always direct"] = fixed_policy(validation, DIRECT_ACTION)
@@ -307,31 +302,9 @@ def validation_part(core: pd.DataFrame, chosen: pd.DataFrame) -> None:
                 filter(None, [picked_for.get(label), budget])
             )
 
-    estimates, draws = bootstrap_draws(validation, policies, n_boot=N_BOOT)
-    table = pd.concat(
-        [
-            bootstrap_table(estimates, draws, "simple rule", "rule"),
-            bootstrap_table(estimates, draws, "always direct", "direct").filter(
-                like="_vs_"
-            ),
-            pd.Series(picked_for, name="picked_for"),
-        ],
-        axis=1,
-    )
+    table = validation_table(validation, policies, picked_for)
     table.to_csv(RESULTS_DIR / "method_a_validation.csv")
-    print("\nValidation, Brier with 95% bootstrap ranges:")
-    print(
-        pd.DataFrame(
-            {
-                "Brier": table.apply(lambda r: in_range(r, "brier"), axis=1),
-                "cost": table["cost"].map("${:.4f}".format),
-                "vs. rule": table.apply(lambda r: in_range(r, "brier_vs_rule"), axis=1),
-                "vs. direct": table.apply(
-                    lambda r: in_range(r, "brier_vs_direct"), axis=1
-                ),
-            }
-        ).to_string()
-    )
+    print_validation_table(table)
 
     # One curve per estimator: the feature set with the lower held-out error.
     best = chosen.loc[chosen.groupby("estimator")["held_out_error"].idxmin()]
