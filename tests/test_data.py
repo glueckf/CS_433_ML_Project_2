@@ -10,11 +10,14 @@ from mlproject.data import (
     FEATURE_COLUMNS,
     IDENTIFIER_COLUMNS,
     MODELS,
+    OPTIONAL_ACTIONS,
     OUTCOME_COLUMNS,
     SOURCES,
     DataContractError,
     contexts,
+    fully_covered,
     load_core,
+    load_optional,
     select_split,
     to_wide,
     validate_core,
@@ -116,3 +119,25 @@ def test_real_core_table_loads_and_validates() -> None:
     assert len(contexts(core)) == 1099
     questions = core.groupby("split")["question_id"].nunique()
     assert questions.to_dict() == {"train": 151, "validation": 34, "test": 43}
+
+
+def test_fully_covered_drops_models_with_any_missing_run() -> None:
+    # Model b misses one action for q2, so all of b goes, also its complete q1.
+    rows = [("a", q, action) for q in ("q1", "q2") for action in ACTIONS]
+    rows += [("b", "q1", action) for action in ACTIONS]
+    rows += [("b", "q2", action) for action in ACTIONS[:-1]]
+    df = pd.DataFrame(rows, columns=["model", "question_id", "action"])
+
+    kept = fully_covered(df, ACTIONS)
+
+    assert set(kept["model"]) == {"a"}
+    assert len(kept) == 2 * len(ACTIONS)
+
+
+@requires_data
+def test_real_optional_table_keeps_the_complete_models() -> None:
+    optional = load_optional()
+    assert set(optional["model"]) == {"mini", "nano", "sonnet"}
+    assert optional.groupby(["model", "question_id"]).size().eq(6).all()
+    assert tuple(optional["action"].iloc[:6]) == OPTIONAL_ACTIONS
+    assert len(load_optional(complete_only=False)) == 6199
