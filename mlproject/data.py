@@ -25,12 +25,22 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from mlproject.config import CORE_ACTIONS_CSV
+from mlproject.config import CORE_ACTIONS_CSV, OPTIONAL_ACTIONS_CSV
 
 DIRECT_ACTION = "direct_D0_T2"
 # Ordered from cheapest to most expensive. Ties between actions are always
 # broken towards the cheaper one, so this order matters.
 ACTIONS = (DIRECT_ACTION, "routed_D2_T2", "routed_D3_T2")
+# The optional table adds a cheaper tool budget (T1) and a bigger delegation
+# budget (D5). Also ordered from cheapest to most expensive by mean agent cost.
+OPTIONAL_ACTIONS = (
+    "direct_D0_T1",
+    DIRECT_ACTION,
+    "routed_D2_T1",
+    "routed_D2_T2",
+    "routed_D3_T2",
+    "routed_D5_T2",
+)
 SPLITS = ("train", "validation", "test")
 CONTEXT_KEYS = ["model", "question_id"]
 # Every base model and question source in the dataset. They are fixed here
@@ -120,10 +130,56 @@ def load_core(path: Path = CORE_ACTIONS_CSV, validate: bool = True) -> pd.DataFr
     return sort_rows(df)
 
 
-def sort_rows(df: pd.DataFrame) -> pd.DataFrame:
+def load_optional(
+    path: Path = OPTIONAL_ACTIONS_CSV, complete_only: bool = True
+) -> pd.DataFrame:
+    """Load the optional six-action table.
+
+    Some actions were never run for some models (D5 for deepseek and gemini).
+    A missing run is unknown, not a failure, so we never fill it in. Instead
+    we keep only the models that have every action for every question.
+
+    Args:
+        path: Location of ``multibudget_optional_6actions.csv``.
+        complete_only: Keep only fully covered models and check them with
+            :func:`validate_core`. ``False`` returns every row unchecked, for
+            counting the coverage.
+
+    Returns:
+        One row per (context, action), sorted like :func:`load_core`.
+    """
+    df = pd.read_csv(path)
+    if complete_only:
+        df = fully_covered(df)
+        validate_core(df, OPTIONAL_ACTIONS)
+    return sort_rows(df, OPTIONAL_ACTIONS)
+
+
+def fully_covered(
+    df: pd.DataFrame, actions: tuple[str, ...] = OPTIONAL_ACTIONS
+) -> pd.DataFrame:
+    """Keep the models that have every action for every one of their contexts.
+
+    We drop whole models rather than single contexts, because which runs are
+    missing may not be random.
+
+    Args:
+        df: A long table with ``model``, ``question_id`` and ``action``.
+        actions: The actions every context must have.
+
+    Returns:
+        The rows of the fully covered models, index reset.
+    """
+    has_all = df.groupby(CONTEXT_KEYS)["action"].agg(lambda a: set(actions) <= set(a))
+    complete = has_all.groupby(level="model").all()
+    models = complete[complete].index
+    return df[df["model"].isin(models)].reset_index(drop=True)
+
+
+def sort_rows(df: pd.DataFrame, actions: tuple[str, ...] = ACTIONS) -> pd.DataFrame:
     """Sort rows by split, model, question and action, with a fresh index."""
     split_rank = {split: rank for rank, split in enumerate(SPLITS)}
-    action_rank = {action: rank for rank, action in enumerate(ACTIONS)}
+    action_rank = {action: rank for rank, action in enumerate(actions)}
     order = (
         df.assign(
             _split=df["split"].map(split_rank), _action=df["action"].map(action_rank)
@@ -134,13 +190,14 @@ def sort_rows(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[order].reset_index(drop=True)
 
 
-def validate_core(df: pd.DataFrame) -> None:
+def validate_core(df: pd.DataFrame, actions: tuple[str, ...] = ACTIONS) -> None:
     """Check every structural assumption the rest of the pipeline relies on.
 
     All problems are collected and reported together.
 
     Args:
         df: The core table as loaded from csv.
+        actions: The actions every context must have exactly once.
 
     Raises:
         DataContractError: If any check fails.
@@ -152,15 +209,15 @@ def validate_core(df: pd.DataFrame) -> None:
         extra = sorted(set(df.columns) - set(ALL_COLUMNS))
         raise DataContractError(f"Unexpected columns: missing {missing}, extra {extra}")
 
-    if not set(df["action"]) <= set(ACTIONS):
-        problems.append(f"unknown actions {sorted(set(df['action']) - set(ACTIONS))}")
+    if not set(df["action"]) <= set(actions):
+        problems.append(f"unknown actions {sorted(set(df['action']) - set(actions))}")
     if not set(df["split"]) <= set(SPLITS):
         problems.append(f"unknown splits {sorted(set(df['split']) - set(SPLITS))}")
 
     actions_per_context = df.groupby(CONTEXT_KEYS)["action"].agg(["nunique", "size"])
     incomplete = actions_per_context[
-        (actions_per_context["nunique"] != len(ACTIONS))
-        | (actions_per_context["size"] != len(ACTIONS))
+        (actions_per_context["nunique"] != len(actions))
+        | (actions_per_context["size"] != len(actions))
     ]
     if len(incomplete):
         problems.append(
