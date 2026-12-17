@@ -47,21 +47,25 @@ def output_path(cost: str) -> Path:
 
 
 def policy_rows(
-    df: pd.DataFrame, policy: pd.Series, name: str, cost: str = "agent_cost"
+    df: pd.DataFrame,
+    policy: pd.Series,
+    name: str,
+    cost: str = "agent_cost",
+    actions: tuple[str, ...] = ACTIONS,
 ) -> pd.DataFrame:
     """Build per-context metrics for the shared bootstrap helper.
 
     The market reference is calculated separately because it is not one of the
     router's selectable actions. ``cost`` picks the realized cost column that
-    becomes the ``cost`` metric.
+    becomes the ``cost`` metric. ``actions`` lists the action shares to report.
     """
     rows = market_rows(df) if name == "market" else chosen_rows(df, policy).copy()
 
     rows["cost"] = rows[cost]
-    for action in ACTIONS:
+    for action in actions:
         rows[f"share_{action}"] = (rows["action"] == action).astype(float)
     metrics = ["question_id", "brier", "cost"] + [
-        f"share_{action}" for action in ACTIONS
+        f"share_{action}" for action in actions
     ]
     return rows[metrics]
 
@@ -73,15 +77,17 @@ def summarize_split(
     split_seed: int,
     split_label: str | None = None,
     cost: str = "agent_cost",
+    actions: tuple[str, ...] = ACTIONS,
 ) -> pd.DataFrame:
     """Bootstrap a split's strategy metrics and shape them for the output CSV."""
     materialized = {
-        name: policy_rows(df, policy, name, cost) for name, policy in policies.items()
+        name: policy_rows(df, policy, name, cost, actions)
+        for name, policy in policies.items()
     }
     metrics = (
         "brier",
         "cost",
-        *(f"share_{action}" for action in ACTIONS),
+        *(f"share_{action}" for action in actions),
     )
     estimates, draws = bootstrap_metric_draws(
         materialized,

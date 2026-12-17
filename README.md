@@ -1,4 +1,4 @@
-# CS-433 Machine Learning — Project 2: Multi-budget compute routing
+# CS-433 Machine Learning, Project 2: Multi-budget compute routing
 
 Can a learned policy choose among several agentic compute budgets (answer
 directly, or route to an Orchestrator with delegation budget `D=2` or `D=3`)
@@ -14,37 +14,56 @@ The four policy-learning formulations and their objectives are summarized in
 
 ## Getting started
 
-You need Python 3.13 and the GitHub CLI (`brew install gh && gh auth login`).
+These steps take you from a fresh copy to a run of our code. They work from
+an unpacked zip as well as from a git clone, and don't need the GitHub CLI.
+
+### Install
+
+You need Python 3.13 and `make`. Check with `python3.13 --version`. If you
+don't have it, install it from [python.org](https://www.python.org/downloads/)
+or with [uv](https://docs.astral.sh/uv/): `uv python install 3.13`.
+
+Then, from the repository folder:
 
 ```bash
-git clone https://github.com/glueckf/CS_433_ML_Project_2.git
-cd CS_433_ML_Project_2
-make setup && source .venv/bin/activate
-make data         # download the dataset into data/ and verify it
-make check        # lint + tests, the same checks CI runs
+make setup
+source .venv/bin/activate
 ```
 
-Then read [WORKFLOW.md](WORKFLOW.md) before your first pull request.
-To pick a task, see [issues_guide/](issues_guide/README.md): every task is an
-issue on the [project board](https://github.com/users/glueckf/projects/1/views/2).
+`make setup` creates a virtual environment in `.venv/` and installs the
+pinned versions from `requirements.txt` and `requirements-dev.txt` with pip.
+It uses the `python3.13` on your PATH. If yours is somewhere else, pass it
+with `PY=`, for example `make setup PY="$(uv python find 3.13)"`.
 
-## Data
+### Data
 
-The dataset is not in git. `make data` downloads the five files from the
-[`data-v1` release](https://github.com/glueckf/CS_433_ML_Project_2/releases/tag/data-v1)
-of this repository into `data/` and verifies them against
-`data/MANIFEST.sha256`. [WORKFLOW.md](WORKFLOW.md#data) lists the files.
+The dataset is not in the repository. It is five files in the
+[`data-v1` release](https://github.com/glueckf/CS_433_ML_Project_2/releases/tag/data-v1).
+Download them into `data/` and check them:
+
+```bash
+cd data
+for f in multibudget_core_3actions.csv multibudget_optional_6actions.csv \
+         data_dictionary.csv submission_template.csv multibudget_routing.xlsx; do
+  curl -fLO "https://github.com/glueckf/CS_433_ML_Project_2/releases/download/data-v1/$f"
+done
+cd ..
+make check-data   # prints OK for each of the five files
+```
+
+You can also download the files by hand from the release page.
+`make check-data` compares them with the checksums in `data/MANIFEST.sha256`.
+If it fails, a file is missing or not the version we used.
+
+| File                                | Contents                                                 |
+| ----------------------------------- | -------------------------------------------------------- |
+| `multibudget_core_3actions.csv`     | Primary table: 3 actions × 1,099 model-question contexts |
+| `multibudget_optional_6actions.csv` | Optional six-action table, incomplete action coverage    |
+| `data_dictionary.csv`               | Column descriptions                                      |
+| `submission_template.csv`           | Eligible test actions to predict                         |
+| `multibudget_routing.xlsx`          | The four tables above as spreadsheet sheets              |
+
 Test-split outcomes are blank.
-
-All paths are defined in `mlproject/config.py`. Import them from there rather
-than writing relative paths, so the same code works from notebooks, scripts,
-and tests:
-
-```python
-from mlproject.config import CORE_ACTIONS_CSV
-
-df = pd.read_csv(CORE_ACTIONS_CSV)
-```
 
 ## Reproduce our results
 
@@ -72,7 +91,8 @@ D3 when the direct answer is far from the market price. The scripts write:
 - tables to `results/` and figures to `reports/figures/`.
 
 A rerun should only change the commit hash in `models/final_rule.json`. If
-the threshold changes too, the data or the code has changed.
+the threshold changes too, the data or the code has changed. Without git, for
+example from a zip, the commit hash is `null`.
 
 Random forest results differ slightly between Apple silicon (arm64) and
 Intel or AMD machines (x86), with the same code and seed. The report's
@@ -123,6 +143,7 @@ script writes its own `method_a_cautious_cv`.
 | `run_per_llm`              | `per_llm`                                                                 | `per_llm_frontier`                                                                 | 15 min       |
 | `run_method_a_cautious`    | `method_a_cautious_validation`                                            | `frontier_method_a_cautious`                                                       | 8 to 12 min  |
 | `run_learning_curve`       | `learning_curve`                                                          | `learning_curve`                                                                   | 10 to 20 min |
+| `run_six_actions`          | `six_action_coverage`, `six_actions`                                      |                                                                                    | 35 s         |
 | `check_neural_net`         | `neural_net_sizes`, `neural_net_seeds`                                    |                                                                                    | 2 h          |
 
 The times are rough, from an Apple M1 Pro.
@@ -151,3 +172,34 @@ Supervisor: Atin
 
 We used Claude Code to set up the repository tooling (CI, linting, Makefile,
 contributor workflow).
+
+## For contributors
+
+This part is for the team. Clone the repository instead of using a zip, and
+install the [GitHub CLI](https://cli.github.com/) (`brew install gh && gh auth login`):
+
+```bash
+git clone https://github.com/glueckf/CS_433_ML_Project_2.git
+cd CS_433_ML_Project_2
+make setup && source .venv/bin/activate
+make data         # download the dataset into data/ and verify it
+make check        # lint + tests, the same checks CI runs
+```
+
+In a clone, `make setup` also installs the pre-commit git hooks. They lint
+your code and strip notebook outputs on every commit. `make data` does the
+download and the checksum check from above in one step.
+
+Then read [WORKFLOW.md](WORKFLOW.md) before your first pull request.
+To pick a task, see [issues_guide/](issues_guide/README.md): every task is an
+issue on the [project board](https://github.com/users/glueckf/projects/1/views/2).
+
+All paths are defined in `mlproject/config.py`. Import them from there rather
+than writing relative paths, so the same code works from notebooks, scripts,
+and tests:
+
+```python
+from mlproject.config import CORE_ACTIONS_CSV
+
+df = pd.read_csv(CORE_ACTIONS_CSV)
+```

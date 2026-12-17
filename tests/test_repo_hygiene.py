@@ -26,14 +26,21 @@ MAX_FILE_BYTES = 5_000_000
 
 
 def git_ls_files(*args: str) -> list[str]:
-    """Return the output lines of ``git ls-files`` with the given arguments."""
-    result = subprocess.run(
-        ["git", "ls-files", *args],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    """Return the output lines of ``git ls-files`` with the given arguments.
+
+    Without git, for example in a zip of the repository, this returns nothing,
+    so the git checks below are skipped instead of failing.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return []
     return result.stdout.splitlines()
 
 

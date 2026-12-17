@@ -39,10 +39,11 @@ def chosen_rows(df: pd.DataFrame, policy: pd.Series) -> pd.DataFrame:
         One row per context, in the order of ``policy``.
 
     Raises:
-        ValueError: If the policy chooses an unknown action or covers a
-            context that is not in ``df``.
+        ValueError: If the policy chooses an action that is not in ``df`` or
+            covers a context that is not in ``df``.
     """
-    unknown = set(policy.unique()) - set(ACTIONS)
+    # Check against the actions in ``df``, so the six-action table works too.
+    unknown = set(policy.unique()) - set(df["action"])
     if unknown:
         raise ValueError(f"Policy chooses unknown actions {sorted(unknown)}.")
 
@@ -95,6 +96,7 @@ def select_actions(
     lam: float,
     brier_col: str = "predicted_brier",
     cost_col: str = "predicted_agent_cost",
+    actions: tuple[str, ...] = ACTIONS,
 ) -> pd.Series:
     """Turn per-action predictions into a policy at cost penalty ``lam``.
 
@@ -108,11 +110,12 @@ def select_actions(
         lam: Cost penalty in Brier points per USD. ``0`` ignores cost.
         brier_col: Column holding the (predicted) Brier score.
         cost_col: Column holding the (predicted) cost.
+        actions: Every action, cheapest first, for breaking ties.
 
     Returns:
         A policy indexed by ``(model, question_id)``.
     """
-    action_rank = {action: rank for rank, action in enumerate(ACTIONS)}
+    action_rank = {action: rank for rank, action in enumerate(actions)}
     # A fresh index, because .loc below looks rows up by label. Score tables
     # glued together with pd.concat repeat labels, and then .loc would return
     # several rows per context.

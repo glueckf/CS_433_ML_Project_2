@@ -15,7 +15,7 @@ from mlproject.baselines import (
     threshold_frontier,
     threshold_router,
 )
-from mlproject.data import DIRECT_ACTION, select_split
+from mlproject.data import ACTIONS, DIRECT_ACTION, select_split
 from mlproject.evaluation import evaluate_policy, select_actions
 
 
@@ -166,3 +166,8 @@ def test_rule_scores_fill_an_empty_side(toy_core: pd.DataFrame) -> None:
     fit_on = development[development["direct_market_disagreement"] <= 0.25]
     scores = rule_scores(fit_on, development, 0.25)
     assert not scores["predicted_brier"].isna().any()
+
+
+def test_fixed_policy_accepts_a_longer_action_list(toy_train: pd.DataFrame) -> None:
+    policy = fixed_policy(toy_train, "routed_D5_T2", (*ACTIONS, "routed_D5_T2"))
+    assert policy.eq("routed_D5_T2").all()
