@@ -170,8 +170,25 @@ Supervisor: Atin
 
 ## Use of AI tools
 
-We used Claude Code to set up the repository tooling (CI, linting, Makefile,
-contributor workflow).
+We used the following AI tools in this project. We take full responsibility for
+all code, results and claims in this report.
+
+**Claude Code (Anthropic).** We used Claude Code mainly for engineering tasks
+around the project. It set up the repository tooling, which consists of
+continuous integration, linting, the Makefile and the contributor workflow. It
+also drafted parts of the code. Every change went through a pull request, and a
+team member reviewed and revised it before it was merged. During pull request
+reviews, we used Claude Code to run our scripts, rerun experiments and check
+that the numbers agreed across runs and with the report. For these checks, it
+ran and compared the outputs of scripts in the repository, and we read the
+outputs ourselves. We wrote the report ourselves and used Claude Code to help us
+revise the wording of some passages and to summarise results.
+
+**ChatGPT (OpenAI, GPT-6).** We used ChatGPT as a sparring partner to clarify
+technical concepts, discuss methodological choices and understand
+implementation details. We also used it to help with debugging. We reviewed all
+suggestions critically and tested every code change before we added it to the
+project.
 
 ## For contributors
 
