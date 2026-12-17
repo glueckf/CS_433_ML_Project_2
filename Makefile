@@ -64,6 +64,7 @@ reproduce-all: reproduce  ## Also methods A to D and every study (about 1 hour, 
 	$(RUN)run_per_llm
 	$(RUN)run_method_a_cautious
 	$(RUN)run_learning_curve
+	$(RUN)run_six_actions
 
 # Kept out of reproduce-all because it alone takes about 2 hours.
 check-neural-net: check-data  ## The neural net size and seed check (about 2 hours)

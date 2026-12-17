@@ -38,10 +38,12 @@ RULE_ACTION = "routed_D3_T2"
 RULE_D2_ACTION = "routed_D2_T2"
 
 
-def fixed_policy(df: pd.DataFrame, action: str) -> pd.Series:
+def fixed_policy(
+    df: pd.DataFrame, action: str, actions: tuple[str, ...] = ACTIONS
+) -> pd.Series:
     """Choose the same action for every context in ``df``."""
-    if action not in ACTIONS:
-        raise ValueError(f"Unknown action {action!r}; choose from {ACTIONS}.")
+    if action not in actions:
+        raise ValueError(f"Unknown action {action!r}; choose from {actions}.")
     return pd.Series(action, index=context_index(df), name="action")
 
 
@@ -309,7 +311,10 @@ def threshold_frontier(
 
 
 def oracle_policy(
-    df: pd.DataFrame, lam: float = 0.0, cost: str = "agent_cost"
+    df: pd.DataFrame,
+    lam: float = 0.0,
+    cost: str = "agent_cost",
+    actions: tuple[str, ...] = ACTIONS,
 ) -> pd.Series:
     """Choose the action with the lowest realized ``brier + lam * cost``.
 
@@ -319,8 +324,9 @@ def oracle_policy(
         df: The core table (train or validation rows).
         lam: Cost penalty in Brier points per USD.
         cost: Realized cost column.
+        actions: Every action, cheapest first, for breaking ties.
 
     Returns:
         A policy indexed by ``(model, question_id)``.
     """
-    return select_actions(df, lam, brier_col="brier", cost_col=cost)
+    return select_actions(df, lam, brier_col="brier", cost_col=cost, actions=actions)
